@@ -44,6 +44,7 @@ MAX_SECTIONS, MAX_POINTS, MAX_ROWS = 6, 8, 15
 MATERIAL_LIMITS = {"horizon_not_covered", "no_relevant_information", "conflicting_sources", "missing_coverage",
                    "horizon_passed"}
 PLAYBOOK_PATH = Path(__file__).with_name("playbook.md")
+PLAYBOOK_MAX_CHARS = 20000   # the rulebook is cut here; keep playbook.md below it (a test checks)
 KINDS = ("client_data", "ocbc_research", "ai_suggestion", "general")
 # Tools that read one client's own records: an answer built on them must carry talking points.
 CLIENT_TOOLS = {"client_overview", "client_trades", "client_positions", "past_asks"}
@@ -100,10 +101,12 @@ refer to sections as "above" or "below". Whenever a client is in focus, always i
   ai_suggestion idea may make of the research item it cites. Gaps, conflicts and qualifications the research
   reports are attached to your answer automatically, so you do not need to repeat them.
 - ai_suggestion: your own ideas for the salesperson - talking points, questions to ask, a deal that may be
-  worth rolling or re-fixing, or a simple hedge. FX: outright forward, FX swap roll, vanilla option, zero-cost
-  collar, participating forward, layered forwards. Interest rates: pay-fixed interest rate swap (to fix, re-fix
-  or extend), forward-starting swap, interest rate cap, collar, subsidised swap (a pay-fixed swap combined with a
-  sold cap). Build each idea from what you have of three things: what the
+  worth rolling or re-fixing, or a hedge. FX: outright forward, FX swap roll, vanilla option, zero-cost
+  collar, participating forward, layered forwards; structured: risk reversal, capped forward, knock-out
+  forward, call spread (put spread for a seller). Interest rates: pay-fixed interest rate swap (to fix, re-fix
+  or extend), forward-starting swap, interest rate cap, collar; structured: subsidised swap (a pay-fixed swap
+  combined with a sold cap), capped interest rate swap, extendable interest rate swap. Raise a structured one
+  only as the team playbook allows. Build each idea from what you have of three things: what the
   client holds or has coming up (client data), how the client usually behaves (hedging policy, rhythm, past
   rolls, what they keep asking about) and what OCBC research says. Cite all of it in refs: the client
   result ids (D1, D2 ...) and, when the idea rests on OCBC's view, the research item ids (R1, R2 ...). Restate
@@ -133,7 +136,7 @@ def playbook() -> str:
         text = PLAYBOOK_PATH.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
-    return f"\n\n<team_playbook>\n{text[:12000]}\n</team_playbook>" if text else ""
+    return f"\n\n<team_playbook>\n{text[:PLAYBOOK_MAX_CHARS]}\n</team_playbook>" if text else ""
 
 
 def _obj(props: dict, required: list[str]) -> dict:

@@ -247,3 +247,12 @@ def test_revision_needs_a_later_stated_update_date():
 def test_ocbc_view_check(text, flag):
     from app.orchestrator.agent import claims_ocbc_view
     assert claims_ocbc_view(text) is flag
+
+
+def test_playbook_fits_and_names_every_structure():
+    from app.orchestrator.agent import PLAYBOOK_MAX_CHARS, PLAYBOOK_PATH, playbook
+    text = PLAYBOOK_PATH.read_text(encoding="utf-8")
+    assert len(text) < PLAYBOOK_MAX_CHARS                    # never silently cut off
+    for name in ("Risk reversal", "Capped forward", "Knock-out forward", "Call spread", "Subsidised",
+                 "Capped interest rate swap", "Extendable interest rate swap"):
+        assert name in playbook()

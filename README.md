@@ -283,11 +283,19 @@ research, and a notice explains why.
 
 **The sales team's rulebook** goes in [`app/orchestrator/playbook.md`](app/orchestrator/playbook.md). It is
 added to the agent's instructions on every answer. The file in the repo holds placeholder defaults until the
-team's own rules arrive. Restart the app after editing it. The defaults cover FX hedges and, for borrowers,
-rate hedges: re-fixing with a pay-fixed swap, forward-starting swaps, caps, collars and subsidised swaps (a
-pay-fixed swap with a sold cap). For each, the playbook says when it can fit and what it gives up. This is
-guidance, not a rule in code: the model chooses which ideas to raise, and levels and suitability are left to the
-desk.
+team's own rules arrive. Restart the app after editing it. The defaults cover:
+
+* simple FX hedges (forwards, FX swap rolls, vanilla options, collars, participating forwards);
+* FX structures: risk reversals, capped forwards, knock-out forwards, and call or put spreads;
+* rate hedges for borrowers: re-fixing with a pay-fixed swap, forward-starting swaps, caps and collars;
+* rate structures: subsidised swaps, capped (floating) swaps and extendable swaps.
+
+For each, the playbook says how it works from the client's side, when it can fit and what happens in the worst
+case. Structured ideas are raised only when something in the client's own data points to them, such as a
+declined premium, a budget rate to beat or a policy that allows sold options, and always next to the plain
+forward or swap. This is guidance, not a rule in code: the model chooses which ideas to raise, and levels,
+exact terms and suitability are left to the desk. The playbook is cut at 20,000 characters, and a test fails
+if it grows past that.
 
 **Cost.** An agent answer makes 2–5 Opus 5.5 calls, plus one research synthesis when it asks OCBC research. Prompt
 caching is on. Expect roughly US$0.10–0.30 per answer; this is an estimate, not metered. Each agent answer counts
