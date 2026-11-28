@@ -11,8 +11,12 @@ SCRIPT = r"""
 import json, os, sys
 os.environ["RA_DATA_DIR"] = sys.argv[1]
 os.environ["RA_TOKEN_ORCH_CLIENTS"] = "t"
+from datetime import date
 from fastapi.testclient import TestClient
+import app.clientdata.service as svc
 from app.clientdata.service import app
+# The seeded book is a 5 Nov 2026 snapshot: read it the day after, before any of its live deals mature.
+svc.today_sgt = svc.book._today = lambda: date(2026, 11, 6)
 c = TestClient(app)
 h = {"Authorization": "Bearer t"}
 out = {}

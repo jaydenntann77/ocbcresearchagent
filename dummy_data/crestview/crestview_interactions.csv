@@ -1,0 +1,8 @@
+interaction_id,client_id,contact_id,asked_at,logged_by,question,instruments,topic,answer_summary,conversation_id
+IS-C014-01,C014,PC02,T-397 10:12,Tan Wei Ling,Our 2-year swap matures next month. What is OCBC's view on SORA and SGD swap rates before we decide whether to re-fix?,SORA,rates,Sent OCBC's SGD rates commentary; client re-fixed SGD 60m for two years.,
+IS-C014-02,C014,PC01,T-331 15:40,Tan Wei Ling,The board asked about a SORA cap on SGD 100m instead of a swap. Could you send an indicative premium for a 3-year cap?,SORA,hedging,Sent an indicative cap premium; the board declined because of the upfront cost.,
+IS-C014-03,C014,PC01,T-248 09:05,Tan Wei Ling,How does compounded SORA in arrears work for the interest periods on our term loan?,SORA,rates,Explained compounded SORA and the loan's lookback convention.,
+IS-C014-04,C014,PC02,T-179 11:25,Tan Wei Ling,Could you send OCBC's latest view on SORA and MAS policy for our quarterly treasury report?,SORA,rates,Sent OCBC's SORA and MAS policy commentary.,
+IS-C014-05,C014,PC01,T-94 16:50,Tan Wei Ling,"Interest costs are running above budget. Is there a way to fix below the current swap rate if we accept some risk, without paying an upfront premium?",SORA,hedging,Explained the options in general terms; client will revisit when the 3-year swap comes up for renewal.,
+IS-C014-06,C014,PC02,T-40 14:15,Tan Wei Ling,We are confirming the server order for the new data hall. What is OCBC's USD/SGD view for the next six months?,USDSGD,forecast,Sent OCBC's USD/SGD forecast; client booked a USD forward.,
+IS-C014-07,C014,PC01,T-12 08:40,Tan Wei Ling,SORA has been creeping up. Is OCBC still expecting SGD rates to rise into next year?,SORA,rates,Sent OCBC's SORA commentary.,

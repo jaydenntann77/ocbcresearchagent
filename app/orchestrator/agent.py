@@ -77,8 +77,9 @@ Return a headline, 1-5 sections and up to 3 short follow-up prompts the salesper
 The headline is shown first, as the executive summary: 2-3 short, plain-English sentences on what matters
 for the conversation and what to do about it, written the way a colleague would brief you in the corridor.
 Use at most two figures, exactly as the tools give them. No client IDs, deal refs, RM names, brackets or
-lists of figures, and no OCBC view or forecast (the research section carries those; you may say whether
-OCBC research has a forecast for what was asked).
+lists of figures. Never write in the headline what OCBC or its research expects, sees, forecasts or views:
+OCBC's view opens the executive summary from summary_refs, quoted and cited, right after your headline (you
+may say whether OCBC research has a forecast for what was asked).
 When you used ocbc_research, also set summary_refs to the 1-2 research item ids (R1, R2 ...) that best give
 OCBC's view in brief - the forecast item if there is one, else the clearest summary sentence. They open the
 executive summary exactly as written, with citations, so the salesperson can answer the client straight
@@ -99,8 +100,10 @@ refer to sections as "above" or "below". Whenever a client is in focus, always i
   ai_suggestion idea may make of the research item it cites. Gaps, conflicts and qualifications the research
   reports are attached to your answer automatically, so you do not need to repeat them.
 - ai_suggestion: your own ideas for the salesperson - talking points, questions to ask, a deal that may be
-  worth rolling, or a simple hedge (outright forward, FX swap roll, vanilla option, zero-cost collar,
-  participating forward, layered forwards). Build each idea from what you have of three things: what the
+  worth rolling or re-fixing, or a simple hedge. FX: outright forward, FX swap roll, vanilla option, zero-cost
+  collar, participating forward, layered forwards. Interest rates: pay-fixed interest rate swap (to fix, re-fix
+  or extend), forward-starting swap, interest rate cap, collar, subsidised swap (a pay-fixed swap combined with a
+  sold cap). Build each idea from what you have of three things: what the
   client holds or has coming up (client data), how the client usually behaves (hedging policy, rhythm, past
   rolls, what they keep asking about) and what OCBC research says. Cite all of it in refs: the client
   result ids (D1, D2 ...) and, when the idea rests on OCBC's view, the research item ids (R1, R2 ...). Restate
@@ -111,7 +114,9 @@ refer to sections as "above" or "below". Whenever a client is in focus, always i
   Get the direction right before saying who gains: a pair quotes units of the second currency for one unit
   of the first. USD/SGD falling from 1.28 to 1.26 means each USD buys fewer SGD, so a USD earner receives
   fewer SGD later. USD/JPY falling from 155 to 150 means each USD buys fewer yen, so yen bought later cost
-  more USD and a yen payer is worse off waiting.
+  more USD and a yen payer is worse off waiting. For interest rates: a borrower paying a floating rate (SORA,
+  SOFR) pays more when rates rise; a pay-fixed swap locks the rate, so it protects against rises and gives up
+  the saving if rates fall. In the client book a swap's BUY / "pay fixed" means the client pays fixed.
 - general: plain explanations of products, mechanics or terms from general knowledge (for example how a
   collar works). No market views, forecasts or current levels.
 
@@ -149,24 +154,30 @@ TOOLS = [
                     "query (free text over industry, country and hedging notes).",
      "input_schema": _obj({"rm": S, "segment": S, "pair": S, "query": S}, [])},
     {"name": "client_overview",
-     "description": "Meeting-prep view of one client: profile and hedging notes, contacts, activity (deal counts, "
-                    "products, hedge vs investment, last trade), per-pair open positions and next maturity, deals "
-                    "maturing in the next 30 days, recent asks, and rule-based pattern notes (rolls, rhythm, unusual "
-                    "size, likely next ask). Start here for any client brief.",
+     "description": "Meeting-prep view of one client: profile and hedging notes (including any borrowing and hedging "
+                    "policy), contacts, activity (deal counts, products, hedge vs investment, last trade), open "
+                    "positions and next maturity per currency pair and per interest-rate-swap group (e.g. 'SGD SORA'), "
+                    "deals maturing in the next 30 days, recent asks, and rule-based pattern notes (rolls, re-fixes, "
+                    "rhythm, unusual size, likely next ask). Start here for any client brief.",
      "input_schema": _obj({"client_id": S}, ["client_id"])},
     {"name": "client_trades",
-     "description": "One client's deals, newest first. Optional filters: pair (e.g. USD/SGD), status "
-                    "(all | open | closed), product (spot | forward | swap | option | ndf), since_days, limit (max 60).",
+     "description": "One client's deals, newest first. Optional filters: pair (e.g. USD/SGD, or SGD SORA for interest "
+                    "rate swaps), status (all | open | closed), product (spot | forward | swap | option | ndf | irs), "
+                    "since_days, limit (max 60).",
      "input_schema": _obj({"client_id": S, "pair": S, "status": {"type": "string", "enum": ["all", "open", "closed"]},
                            "product": S, "since_days": I, "limit": I}, ["client_id"])},
     {"name": "upcoming_maturities",
-     "description": "Open deals maturing within the next N days (default 30), across the whole book or for one "
-                    "client, soonest first, each with whether that client has rolled the pair before. Use for "
-                    "'what is maturing', 'what needs rolling or hedging', 'which clients have expiries'.",
+     "description": "Open deals (FX and interest rate swaps) maturing within the next N days (default 30), across the "
+                    "whole book or for one client, soonest first, each with whether that client has rolled (FX) or "
+                    "re-fixed (swaps) before. Also the maturity profile, computed: totals per week (windows up to 31 "
+                    "days) or per month, per client (largest first) and overall, as deal counts, notional per currency "
+                    "and SGD equivalent. Use for 'what is maturing', 'maturity profile', 'what needs rolling, re-fixing "
+                    "or hedging', 'which clients have expiries'.",
      "input_schema": _obj({"days": I, "client_id": S, "pair": S}, [])},
     {"name": "client_positions",
-     "description": "One client's open positions per currency pair: position lines, net open exposure, offsetting "
-                    "trades, rolls and pattern notes. Optional pair filter.",
+     "description": "One client's open positions per currency pair and per interest-rate-swap group: position lines, "
+                    "net open exposure (FX) or pay-fixed / receive-fixed notional (swaps), offsetting trades, rolls and "
+                    "re-fixes, and pattern notes. Optional pair filter (e.g. USD/SGD or SGD SORA).",
      "input_schema": _obj({"client_id": S, "pair": S}, ["client_id"])},
     {"name": "past_asks",
      "description": "What the client (optionally one contact) asked about before, newest first, as logged by "
@@ -205,18 +216,26 @@ QUOTED_RE = re.compile(r"\"[^\"]*\"|“[^”]*”")   # a client's own quoted qu
 ASK_RE = re.compile(r"\b(ask(?:s|ed|ing)?|request(?:s|ed)?|want(?:s|ed)?|question\w*|enquir\w*|inquir\w*)\b", re.I)
 
 
-# Saying that OCBC research HAS a forecast for a pair ("OCBC research has a USD/SGD forecast") is not a view.
+# Saying that OCBC research HAS a forecast for an instrument ("OCBC research has a USD/SGD forecast", "has a
+# near-term SORA view") is not a view. Only instrument names and time words may sit in between, never an
+# opinion ("has a bearish USD/SGD view" is a view).
 _PAIR = r"[A-Z]{3}[/-]?[A-Z]{3}"
 _PAIRS = rf"(?:both )?{_PAIR}(?:(?:,| and| or),? {_PAIR})*"
-EXISTS_RE = re.compile(rf"\bOCBC(?: [Rr]esearch)? (?:has|have|publishes|does not have|has no)"
-                       rf"(?: (?:a|an|no|the|latest|updated))?(?: {_PAIRS})? (?:forecasts?|views?|outlooks?)"
+_NAME = r"(?:[A-Z][A-Z0-9$/€-]{1,10}|near-term|short-term|medium-term|house|rates?|and)"
+EXISTS_RE = re.compile(rf"\bOCBC(?: [Rr]esearch)? (?:has|have|publishes|gives|does not have|has no)"
+                       rf"(?: (?:a|an|no|the|latest|updated|published))?(?: {_NAME})* (?:forecasts?|views?|outlooks?)"
                        rf"(?: (?:for|on) {_PAIRS})?")
+
+
+# "... but no verified SORA forecast", "without a published view": what the research does NOT contain.
+NO_FORECAST_RE = re.compile(rf"\b(?i:no|not an?|without (?:an?|any)) (?i:(?:verified|published|formal|explicit) )?"
+                            rf"(?:{_NAME} )*(?i:forecasts?|views?|outlooks?|targets?)\b")
 
 
 def claims_ocbc_view(text: str) -> bool:
     """A sentence that attributes a view or forecast to OCBC, other than one reporting what someone asked
-    or saying that OCBC research has a forecast for a pair."""
-    t = EXISTS_RE.sub(" ", QUOTED_RE.sub(" ", text or ""))
+    or saying whether OCBC research has a forecast for a pair."""
+    t = NO_FORECAST_RE.sub(" ", EXISTS_RE.sub(" ", QUOTED_RE.sub(" ", text or "")))
     return any(OCBC_VIEW_RE.search(s) and not ASK_RE.search(s) for s in re.split(r"(?<=[.?!;])\s+", t))
 
 
@@ -323,7 +342,7 @@ class Agent:
             if name == "upcoming_maturities":
                 return f"{out['maturing_deals']} deals maturing across {len(out['clients'])} client(s)"
             if name == "client_positions":
-                return f"{len(out['pairs'])} pair(s)"
+                return f"{len(out['pairs'])} position group(s)"
             if name == "list_clients":
                 return f"{out['count']} client(s)"
             if name == "past_asks":

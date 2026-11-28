@@ -29,6 +29,21 @@ class Hit:
     exact_match: bool
 
 
+_SOURCE_RE = re.compile(r"^\W*\d*\s*Source:")
+
+
+def caption_only(text: str) -> bool:
+    """A chart caption or source line with no research content. A chunk that only STARTS with the source
+    line of the chart above it ("Source: MAS, Bloomberg ... Research\\n• We continue to see ...") keeps
+    the paragraph that follows."""
+    if len(text) < 120:
+        return True
+    if not _SOURCE_RE.match(text):
+        return False
+    rest = re.split(r"[•�\n]", text, maxsplit=1)
+    return len(rest) < 2 or len(rest[1].strip()) < 120
+
+
 def _fts_query(text: str) -> str:
     toks = re.findall(r"[A-Za-z0-9$&]+", text)
     toks = [t for t in toks if len(t) > 1 and t.lower() not in _STOP]
@@ -94,7 +109,7 @@ class CollectionHandle:
         for cid, row in rows.items():
             if row["kind"] not in kinds:
                 continue
-            if len(row["text"]) < 120 or re.match(r"^\W*\d*\s*Source:", row["text"]):
+            if caption_only(row["text"]):
                 continue  # chart captions / source lines carry no research content
             score = 0.0
             if cid in lex:
@@ -108,6 +123,25 @@ class CollectionHandle:
             hits.append(Hit(row, score, lex.get(cid), sem.get(cid), exact))
         hits.sort(key=lambda h: (-h.score, h.chunk["publication_date"] or ""), reverse=False)
         return hits[:k]
+
+    def titled(self, terms: list[str], docs: int = 2, kinds: tuple[str, ...] = ("prose",),
+               score: float = 0.04) -> list[Hit]:
+        """Every chunk of the `docs` newest reports whose title names one of `terms` (whole words; codes such
+        as SORA case-sensitive). A report titled "Recent high SORA fixings" is about SORA even when a long
+        question's wording ranks its chunks below the general commentary that mentions SORA in passing."""
+        pats = [re.compile(rf"(?<![A-Za-z]){re.escape(t)}(?![A-Za-z])", 0 if re.fullmatch(r"[A-Z$/\-]{3,8}", t)
+                           else re.I) for t in terms if t and len(t) >= 3]
+        if not pats:
+            return []
+        with self._lock:
+            titles = self.conn.execute("SELECT doc_id, MAX(title) AS title, MAX(publication_date) AS pub FROM chunks "
+                                       "GROUP BY doc_id ORDER BY pub DESC").fetchall()
+            picked = [r["doc_id"] for r in titles if any(p.search(r["title"] or "") for p in pats)][:docs]
+            rows = [dict(r) for d in picked for r in self.conn.execute(
+                "SELECT chunk_id, doc_id, pdf_page, printed_page, section, kind, text, table_id, seq, ocr, title, "
+                "publication_date, date_confidence, report_type, source_url FROM chunks WHERE doc_id=? "
+                "ORDER BY pdf_page, seq", (d,))]
+        return [Hit(r, score, None, None, True) for r in rows if r["kind"] in kinds and not caption_only(r["text"])]
 
     def neighbours(self, chunk: dict) -> list[dict]:
         return [dict(r) for r in self.conn.execute(

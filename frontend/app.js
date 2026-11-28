@@ -803,14 +803,14 @@ function tradeContext(ctxs) {
     el("div", { class: "muted small", text: x.trades.length > LAST_N
       ? `Last ${LAST_N} of ${x.count_label}, newest first` : `${x.count_label}, newest first` }),
     el("div", { class: "trade-scroll" }, el("table", { class: "fc trades" },
-      el("thead", {}, el("tr", {}, ["Trade date", "BUY/SELL", "Notional", "Product", "Maturity", "Status", "Note"].map((h) => el("th", { text: h })))),
+      el("thead", {}, el("tr", {}, ["Trade date", x.rates ? "Pay/receive" : "BUY/SELL", "Notional", "Product", "Maturity", "Status", "Note"].map((h) => el("th", { text: h })))),
       el("tbody", {}, recent(x).map((t) => el("tr", { class: t.open ? "open" : "closed" },
         [t.trade_date, t.side, t.notional, t.product, t.maturity, t.status, t.note || ""].map((v) => el("td", { text: v }))))))));
   const more = (x) => {
     // Ideas and the research link are shown up front (see below); the detail stays one click away.
     const parts = [
       (x.offsets || []).length ? section("Offsets", bullets(x.offsets)) : null,
-      (x.rolls || []).length ? section("Rolls", bullets(x.rolls)) : null,
+      (x.rolls || []).length ? section(x.rates ? "Re-fixes" : "Rolls", bullets(x.rolls)) : null,
       (x.trades || []).length ? section("Trades", tradeTable(x)) : null,
     ].filter(Boolean);
     return parts.length ? el("details", { class: "trade-more" }, el("summary", { text: "More details" }), parts) : null;
@@ -822,7 +822,9 @@ function tradeContext(ctxs) {
       bullets(x.ideas.map((i) => i.text)))
       // No rule fired: say so, rather than leave the box missing. Not shown when the pair was never traded.
       : x.kind !== "never" ? el("div", { class: "trade-ideas none" }, el("h5", { text: "Ideas" }),
-        el("div", { class: "muted", text: `None for ${x.pair} right now: no maturity within 14 days, no likely next ask, no unusual size or trading rhythm.` }))
+        el("div", { class: "muted", text: x.rates
+          ? `None for ${x.pair} swaps right now: no swap maturing within 14 days.`
+          : `None for ${x.pair} right now: no maturity within 14 days, no likely next ask, no unusual size or trading rhythm.` }))
       : null,
   ];
   return el("div", { class: "trade-ctx" }, ctxs.map((x) => el("div", { class: "trade-pair" },

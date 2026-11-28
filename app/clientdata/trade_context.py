@@ -21,6 +21,14 @@ Output
   nothing unless its evidence rule is met - it never guesses;
 * `offsets`, `rolls` and the full `trades` list for the "More details & ideas" dropdown.
 
+Interest rate swaps (Murex family IRD, group IRS / OIS)
+* one currency on both legs, so they are grouped by currency and floating index ("SGD SORA"), not by pair;
+* BUY means the client pays fixed (a payer swap, the usual hedge of a floating-rate loan), SELL that it
+  receives fixed; the fixed rate is in Strike / Rate;
+* never netted with FX: the lines give the pay-fixed and receive-fixed notional outstanding, the next
+  maturity and the pay-fixed amount left after it;
+* a new swap in the same direction traded within 7 days of an earlier swap's maturity looks like a re-fix.
+
 Wording is factual and neutral ("may", "looks like"), never what the client should do, and carries
 no client name, CIF or contact, so the lines and ideas can be handed to a model for rewording.
 """
@@ -32,7 +40,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from app.common.instruments import pair_key
+from app.common.instruments import CURRENCIES, pair_key
 
 OFFSET_NOTIONAL_TOLERANCE = 0.10    # opposite trade within 10% of the earlier trade's notional
 OFFSET_MATURITY_DAYS = 30           # ... and maturing within 30 days of it
@@ -52,10 +60,62 @@ UNUSUAL_MIN_RUN = 3
 MAX_IDEAS = 3
 PURPOSE = {"CLIENT_HEDGE": "hedge", "CLIENT_INVEST": "investment"}
 OUTRIGHT = ("spot", "forward", "ndf")
+REFIX_WINDOW_DAYS = 7               # a new swap within 7 days of an earlier swap's maturity looks like a re-fix
+PAY, RECEIVE = "PAY FIXED", "RECEIVE FIXED"
+# Floating index of a currency's interest rate swaps when the instrument label does not name one.
+RATE_INDEX = {"SGD": "SORA", "USD": "SOFR", "EUR": "ESTR", "GBP": "SONIA", "JPY": "TONA", "HKD": "HONIA",
+              "CHF": "SARON", "CAD": "CORRA", "AUD": "BBSW"}
+INDEX_CCY = {v: k for k, v in RATE_INDEX.items()}
+INDEX_RE = re.compile(r"\b(SORA|SOFR|SONIA|€?STR|ESTR|TONAR?|HONIA|SARON|CORRA|BBSW|EURIBOR|HIBOR|SIBOR)\b", re.I)
+RATES_WORD_RE = re.compile(r"\b(rates?|irs|swaps?|ois|interest)\b", re.I)
 
 
 def trade_pair_key(t: dict) -> tuple[str, str] | None:
     return pair_key(f"{t.get('ccy1') or ''}{t.get('ccy2') or ''}")
+
+
+# ------------------------------------------------------------------ interest rate swaps
+def is_irs(t: dict) -> bool:
+    """An interest rate swap row: Murex family IRD, or group IRS / OIS."""
+    return ((t.get("trn_family") or "").upper() == "IRD"
+            or (t.get("trn_group") or "").upper() in ("IRS", "OIS"))
+
+
+def _index_name(raw: str) -> str:
+    up = raw.upper().replace("€", "")
+    return {"STR": "ESTR", "TONAR": "TONA"}.get(up, up)
+
+
+def rate_group(t: dict) -> str | None:
+    """'SGD SORA' for an interest rate swap row (currency and floating index), else None."""
+    if not is_irs(t):
+        return None
+    ccy = (t.get("ccy1") or "").upper()
+    if ccy not in CURRENCIES:
+        return None
+    m = INDEX_RE.search(t.get("instrument_label") or "")
+    idx = _index_name(m.group(1)) if m else RATE_INDEX.get(ccy)
+    return f"{ccy} {idx}" if idx else f"{ccy} IRS"
+
+
+def rates_request(text: str) -> tuple[str, str | None] | None:
+    """What a rates ask refers to in the client's swaps: 'SGD SORA' -> ('SGD', 'SORA'), 'SORA' -> ('SGD',
+    'SORA'), 'SGD rates' -> ('SGD', None). None for a currency pair or anything that is not about rates."""
+    if not text or pair_key(text):
+        return None
+    m = INDEX_RE.search(text)
+    idx = _index_name(m.group(1)) if m else None
+    ccy = next((c for c in re.findall(r"\b([A-Z]{3})\b", text.upper()) if c in CURRENCIES), None)
+    ccy = ccy or (INDEX_CCY.get(idx) if idx else None)
+    if not ccy or not (idx or RATES_WORD_RE.search(text)):
+        return None
+    return ccy, idx
+
+
+def group_matches(group: str, req: tuple[str, str | None]) -> bool:
+    """A rates group ('SGD SORA') is what `req` asks for (same currency; same index when one is named)."""
+    parts = (group or "").split()
+    return len(parts) == 2 and parts[0] == req[0] and (req[1] is None or parts[1] == req[1])
 
 
 # ------------------------------------------------------------------ classification
@@ -67,6 +127,8 @@ def _d(s) -> date | None:
 
 
 def product_of(t: dict) -> str:
+    if is_irs(t):
+        return "irs"
     label = (t.get("instrument_label") or "").upper()
     typ, grp = (t.get("trn_type") or "").upper(), (t.get("trn_group") or "").upper()
     if "NDF" in label or "NDF" in typ or "NDF" in grp:
@@ -84,11 +146,11 @@ def product_of(t: dict) -> str:
 class Item:
     """One deal: a single trade row, or a whole swap package (side/notional/maturity of the far leg)."""
     ref: str
-    product: str                 # spot | forward | swap | option | ndf
-    side: str                    # BUY / SELL of `ccy`
-    ccy: str                     # the pair's base currency (options: as booked)
+    product: str                 # spot | forward | swap | option | ndf | irs
+    side: str                    # BUY / SELL of `ccy`; interest rate swaps: PAY FIXED / RECEIVE FIXED
+    ccy: str                     # the pair's base currency (options: as booked; swaps: their currency)
     notional: float
-    pair: str                    # "USD/SGD"
+    pair: str                    # "USD/SGD"; interest rate swaps: currency and index, "SGD SORA"
     trade_date: date | None
     maturity: date | None
     status: str                  # LIVE | DEAD | MKT_OP
@@ -96,7 +158,8 @@ class Item:
     near_side: str | None = None
     near_status: str | None = None   # swaps: LIVE / DEAD / MKT_OP, "UNKNOWN" for a lone far leg
     option: str | None = None        # call / put
-    strike: float | None = None
+    strike: float | None = None      # options: strike; interest rate swaps: the fixed rate, in %
+    sgd: float | None = None         # notional in SGD as booked (Notional amt (SGD)), for book-wide totals
 
     @property
     def open(self) -> bool:
@@ -123,7 +186,14 @@ class Item:
     def word(self) -> str:
         if self.far_leg:
             return "swap far leg"
+        if self.product == "irs":
+            return f"{self.index} swap"
         return {"spot": "spot", "forward": "forward", "swap": "FX swap", "option": "option", "ndf": "NDF"}[self.product]
+
+    @property
+    def index(self) -> str:
+        """The floating index of an interest rate swap ('SORA'), from its group name."""
+        return self.pair.split()[-1] if self.product == "irs" else ""
 
 
 def _side_in_base(t: dict, base: str) -> tuple[str, float]:
@@ -143,12 +213,35 @@ def _maturity(t: dict) -> date | None:
     return _d(t.get("expiry_date")) or _d(t.get("period_end"))
 
 
+def _num(v) -> float | None:
+    try:
+        return float(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def build_rate_items(trades: list[dict], group: str) -> list[Item]:
+    """The client's interest rate swaps in one currency/index group ('SGD SORA'), one item per swap."""
+    out = []
+    for t in trades:
+        if rate_group(t) != group:
+            continue
+        side = PAY if (t.get("buy_sell") or "").upper() == "BUY" else RECEIVE
+        out.append(Item(t.get("trn_internal") or "", "irs", side, (t.get("ccy1") or "").upper(),
+                        float(t.get("notional1") or 0), group, _d(t.get("trn_date")), _maturity(t),
+                        (t.get("status") or "").upper(), _purpose(t), strike=_num(t.get("strike_rate")),
+                        sgd=_num(t.get("notional_sgd"))))
+    return out
+
+
 def build_items(trades: list[dict], base: str, quote: str) -> list[Item]:
     pair = f"{base}/{quote}"
     packages: dict[str, list[dict]] = {}
     items: list[Item] = []
     for t in trades:
         prod = product_of(t)
+        if prod == "irs":
+            continue   # interest rate swaps are grouped by currency and index (build_rate_items)
         if prod == "swap" and t.get("package_ref"):
             packages.setdefault(t["package_ref"], []).append(t)
             continue
@@ -159,11 +252,11 @@ def build_items(trades: list[dict], base: str, quote: str) -> list[Item]:
                               (t.get("ccy1") or "").upper(), float(t.get("notional1") or 0),
                               f"{t.get('ccy1')}/{t.get('ccy2')}", _d(t.get("trn_date")), _maturity(t),
                               (t.get("status") or "").upper(), _purpose(t), option=cp,
-                              strike=float(t["strike_rate"]) if t.get("strike_rate") not in (None, "") else None))
+                              strike=_num(t.get("strike_rate")), sgd=_num(t.get("notional_sgd"))))
             continue
         side, amount = _side_in_base(t, base)
         items.append(Item(t.get("trn_internal") or "", prod, side, base, amount, pair, _d(t.get("trn_date")),
-                          _maturity(t), (t.get("status") or "").upper(), _purpose(t)))
+                          _maturity(t), (t.get("status") or "").upper(), _purpose(t), sgd=_num(t.get("notional_sgd"))))
     for ref, legs in packages.items():
         legs = sorted(legs, key=lambda x: (_maturity(x) or date.min))
         near, far = legs[0], legs[-1]
@@ -176,7 +269,7 @@ def build_items(trades: list[dict], base: str, quote: str) -> list[Item]:
         items.append(Item(ref, "swap", side, base, amount, pair,
                           min((d for d in (_d(x.get("trn_date")) for x in legs) if d), default=None),
                           _maturity(far), (far.get("status") or "").upper(), _purpose(far),
-                          near_side=near_side, near_status=near_status))
+                          near_side=near_side, near_status=near_status, sgd=_num(far.get("notional_sgd"))))
     return items
 
 
@@ -213,7 +306,10 @@ def _when(d: date, today: date) -> str:
 
 
 def describe(i: Item) -> str:
-    """Short phrase for one deal, e.g. 'BUY USD 7.7m forward'."""
+    """Short phrase for one deal, e.g. 'BUY USD 7.7m forward', 'pay fixed SGD 100.0m SORA swap at 2.85%'."""
+    if i.product == "irs":
+        rate = f" at {i.strike:g}%" if i.strike is not None else ""
+        return f"{i.side.lower()} {amt(i.ccy, i.notional)} {i.index} swap{rate}"
     if i.product == "option":
         strike = f", strike {i.strike:g}" if i.strike is not None else ""
         return f"{i.side} {amt(i.ccy, i.notional)} {i.pair} {i.option or 'option'}{strike}"
@@ -295,6 +391,50 @@ def _rolls(items: list[Item], today: date) -> list[str]:
         else:
             out.append(f"{head}, traded {short_day(s.trade_date, today)}: no matching earlier maturity found.")
     return out
+
+
+def is_refix(new: Item, old: Item) -> bool:
+    """`new` looks like a re-fix of `old`: both interest rate swaps in the same direction, `new` traded
+    within 7 days of `old` maturing (the notional may differ: a re-fix can be partial)."""
+    if new.product != "irs" or old.product != "irs" or new.ref == old.ref or new.side != old.side:
+        return False
+    if not (new.trade_date and old.maturity) or (old.trade_date and old.trade_date >= new.trade_date):
+        return False
+    return abs((new.trade_date - old.maturity).days) <= REFIX_WINDOW_DAYS
+
+
+def refix_source(new: Item, items: list[Item]) -> Item | None:
+    hits = [i for i in items if is_refix(new, i)]
+    return min(hits, key=lambda i: (abs((new.trade_date - i.maturity).days), i.ref)) if hits else None
+
+
+def _refixes(items: list[Item], today: date) -> list[str]:
+    out = []
+    for s in sorted((i for i in items if i.product == "irs" and i.trade_date), key=lambda i: (i.trade_date, i.ref)):
+        src = refix_source(s, items)
+        if src:
+            out.append(f"{describe(s)[:1].upper()}{describe(s)[1:]}, traded {short_day(s.trade_date, today)}, looks "
+                       f"like a re-fix of the {describe(src)} that matured {short_day(src.maturity, today)}.")
+    return out
+
+
+def _fixed(items: list[Item], side: str = PAY) -> float:
+    return sum(i.notional for i in items if i.open and i.side == side)
+
+
+def _rate_lines(items: list[Item], group: str, today: date) -> list[dict]:
+    ccy = group.split()[0]
+    live = [i for i in items if i.open]
+    pay, rec = _fixed(items, PAY), _fixed(items, RECEIVE)
+    parts = ([f"pay fixed {amt(ccy, pay)}"] if pay else []) + ([f"receive fixed {amt(ccy, rec)}"] if rec else [])
+    lines = [_line(f"Open {group} swaps (internal data)", f"{_plural(len(live), 'swap')}: {', '.join(parts)}")]
+    upcoming = sorted((i for i in live if i.maturity and i.maturity >= today), key=lambda i: (i.maturity, i.ref))
+    if upcoming:
+        nxt = upcoming[0]
+        lines.append(_line("Next maturing", f"{_when(nxt.maturity, today)}, {describe(nxt)}"))
+        if nxt.side == PAY:
+            lines.append(_line("Pay fixed after it matures", amt(ccy, pay - nxt.notional)))
+    return lines
 
 
 # ------------------------------------------------------------------ visible lines
@@ -380,6 +520,8 @@ def idea_maturity(items: list[Item], pair: str, today: date) -> dict | None:
         return None
     i = soon[0]
     n = (i.maturity - today).days
+    if i.product == "irs":
+        return _idea_swap_maturity(i, soon, items, pair, today)
     swaps = [s for s in items if s.product == "swap"]
     past = [x for x in items if x.status == "DEAD" and x.product in ("forward", "ndf", "swap") and x.maturity
             and x.maturity < today]
@@ -393,6 +535,26 @@ def idea_maturity(items: list[Item], pair: str, today: date) -> dict | None:
                                 f"{history}.",
                  {"trade": i.ref, "maturity": i.maturity.isoformat(), "days": n, "also_within_window": len(soon) - 1,
                   "earlier_maturities": len(past), "rolled": len(rolled), "settled": len(past) - len(rolled)})
+
+
+def _idea_swap_maturity(i: Item, soon: list[Item], items: list[Item], pair: str, today: date) -> dict:
+    """An interest rate swap maturing within 14 days: what fixed cover is left after it, and how the
+    client handled earlier swap maturities (re-fixed within 7 days, or left floating)."""
+    n = (i.maturity - today).days
+    past = [x for x in items if x.product == "irs" and not x.open and x.maturity and x.maturity < today]
+    refixed = [x for x in past if any(is_refix(s, x) for s in items)]
+    history = (f"of {_plural(len(past), f'earlier {pair} swap maturity', f'earlier {pair} swap maturities')}, "
+               f"{len(refixed)} looked re-fixed (new swap within {REFIX_WINDOW_DAYS} days) and "
+               f"{len(past) - len(refixed)} left floating" if past else f"no earlier {pair} swap maturities on record")
+    more = f" (+{len(soon) - 1} more within {IDEA_MATURITY_DAYS} days)" if len(soon) > 1 else ""
+    pay = _fixed(items, PAY)
+    after = (f"; pay fixed falls from {amt(i.ccy, pay)} to {amt(i.ccy, pay - i.notional)}"
+             if i.side == PAY else "")
+    text = f"{describe(i)[:1].upper()}{describe(i)[1:]} matures {_in_days(n)} ({short_day(i.maturity, today)}){more}{after}; {history}."
+    return _idea("maturity", 1, text,
+                 {"trade": i.ref, "maturity": i.maturity.isoformat(), "days": n, "also_within_window": len(soon) - 1,
+                  "pay_fixed_now": pay, "pay_fixed_after": pay - i.notional if i.side == PAY else pay,
+                  "earlier_maturities": len(past), "refixed": len(refixed), "left_floating": len(past) - len(refixed)})
 
 
 def idea_unusual(items: list[Item], pair: str, today: date) -> dict | None:
@@ -472,7 +634,12 @@ def _trade_rows(items: list[Item], today: date, offsets: list[tuple[Item, Item]]
     rows = []
     for i in live + closed:
         note = notes.get(i.ref)
-        if i.product == "option":
+        if i.product == "irs":
+            prod = f"{i.index} swap{f', fixed {i.strike:g}%' if i.strike is not None else ''}"
+            src = refix_source(i, items)
+            if not note and src:
+                note = f"re-fix of the swap that matured {short_day(src.maturity, today)}"
+        elif i.product == "option":
             prod = f"Option: {i.pair} {i.option or ''}{f', strike {i.strike:g}' if i.strike is not None else ''}"
         elif i.far_leg:
             prod = "Swap far leg (roll)"
@@ -503,12 +670,48 @@ def orientation(trades: list[dict], requested: str) -> tuple[str, str]:
     return base, (key[0] if key[1] == base else key[1])
 
 
+def rates_context(trades: list[dict], req: tuple[str, str | None], today: date,
+                  interactions: list[dict] | None = None) -> dict:
+    """The note for the client's interest rate swaps in one currency (and index, when named)."""
+    groups = Counter(g for g in (rate_group(t) for t in trades) if g and group_matches(g, req))
+    if not groups:
+        what = f"{req[0]} {req[1]}" if req[1] else req[0]
+        return {"pair": f"{what} swaps", "kind": "never", "rates": True,
+                "lines": [_line(None, f"No {what} interest rate swaps on record.")], "net": None, "ideas": [],
+                "research_link": None, "offsets": [], "rolls": [], "trades": [], "trade_count": 0, "open_count": 0,
+                "count_label": "0 trades (0 open)", "as_of": day(today), "text_source": "rules"}
+    group = groups.most_common(1)[0][0]
+    items = build_rate_items(trades, group)
+    ccy = group.split()[0]
+    pay, rec = _fixed(items, PAY), _fixed(items, RECEIVE)
+    net_amount = pay - rec
+    net = ({"side": PAY if net_amount > 0 else RECEIVE, "amount": round(abs(net_amount), 2),
+            "text": f"{(PAY if net_amount > 0 else RECEIVE).lower()} {amt(ccy, net_amount)}"} if net_amount else None)
+    if any(i.open for i in items):
+        kind, lines = "open", _rate_lines(items, group, today)
+    else:
+        last = max(items, key=lambda i: (i.trade_date or date.min, i.ref))
+        kind = "closed"
+        lines = [_line(None, f"No open {group} swaps. Last: {describe(last)}, traded "
+                             f"{short_day(last.trade_date, today)} ({closed_word(last)}).")]
+    rows = _trade_rows(items, today, [])
+    n_open = sum(1 for r in rows if r["open"])
+    return {"pair": group, "kind": kind, "rates": True, "lines": lines, "net": net,
+            "ideas": ideas_for(items, group, today, interactions or []), "research_link": None, "offsets": [],
+            "rolls": _refixes(items, today), "trades": rows, "trade_count": len(rows), "open_count": n_open,
+            "count_label": f"{_plural(len(rows), 'trade')} ({n_open} open)", "as_of": day(today),
+            "text_source": "rules"}
+
+
 def trade_context(trades: list[dict], requested_pair: str, today: date,
                   interactions: list[dict] | None = None) -> dict | None:
-    """The note for ONE pair. `trades` and `interactions` must already be limited to the identified client."""
+    """The note for ONE pair, or for the client's interest rate swaps when the request is about rates
+    ('SGD SORA', 'SORA', 'SGD rates'). `trades` and `interactions` must already be limited to the identified
+    client."""
     key = pair_key(requested_pair)
     if not key:
-        return None
+        req = rates_request(requested_pair)
+        return rates_context(trades, req, today, interactions) if req else None
     mine = [t for t in trades if trade_pair_key(t) == key]
     base, quote = orientation(mine, requested_pair)
     pair = f"{base}/{quote}"
@@ -546,7 +749,7 @@ def trade_contexts(trades: list[dict], pairs: list[str], today: date, interactio
                    limit: int = 3) -> list[dict]:
     out, seen = [], set()
     for p in pairs:
-        k = pair_key(p)
+        k = pair_key(p) or rates_request(p)
         if k and k not in seen:
             seen.add(k)
             ctx = trade_context(trades, p, today, interactions)

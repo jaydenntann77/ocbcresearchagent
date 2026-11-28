@@ -29,6 +29,12 @@ VIEW_RE = re.compile(
 TECHNICAL_RE = re.compile(
     r"\b(support at|resistance at|resistance|RSI|DMA|momentum|overbought|oversold|daily chart|fibo|retracement|"
     r"technically|last at|last closed|closed at|levels?\.)\b", re.I)
+# A stated target is OCBC's call even in a sentence that also gives the latest level ("was last at 1.372%").
+TARGET_RE = re.compile(r"\bour (?:[\w-]+ )?targets?\b|\bon track (?:to|for)\b", re.I)
+# OCBC's own explicit call ("we expect SORA to move higher", "we maintain our ... view") ranks above hedged
+# commentary ("SORA may also be playing catch-up").
+HOUSE_CALL_RE = re.compile(r"\bwe (?:continue to |still )?(?:expect|see|forecast|look for|maintain|project|anticipate|"
+                           r"keep|hold on to)\b|\bour (?:[\w-]+ )?(?:view|forecast|target|call|base[- ]case)\b", re.I)
 RISK_RE = re.compile(
     r"\b(risks?|downside|upside risk|uncertain(?:ty)?|vulnerab\w*|threat|caution|concerns?|headwinds?|"
     r"could (?:weigh|derail|hurt|complicate|constrain)|stress|volatility|pressure)\b", re.I)
@@ -66,6 +72,15 @@ def _set_on(r: dict) -> date | None:
         return date.fromisoformat((r.get("publication_date") or "")[:10])
     except ValueError:
         return None
+
+
+PATH_RE = re.compile(r"through|until|till|\binto\b|by|to end|out to|path")
+
+
+def wants_path(horizon_text: str | None, years: list[int]) -> bool:
+    """True when the ask runs from now up to a year ("through 2027", "into 2027"), so every forecast horizon
+    from today to that year is shown, not only the ones that fall in it ("in 2027")."""
+    return bool(PATH_RE.search((horizon_text or "").lower())) or not years
 
 
 def later_update(newer: dict, older: dict) -> bool:
@@ -184,7 +199,8 @@ class Specialist:
         n = 0
         for t in terms:
             if re.fullmatch(r"[A-Z$]{3,8}", t):
-                n += len(re.findall(rf"(?<![A-Za-z]){re.escape(t)}(?![A-Za-z])", text))
+                # "USD75/bbl" is a price, not the currency: a code running into a number is not a mention.
+                n += len(re.findall(rf"(?<![A-Za-z]){re.escape(t)}(?![A-Za-z0-9])", text))
             else:
                 n += len(re.findall(rf"(?<![A-Za-z]){re.escape(t)}s?(?![A-Za-z])", text, re.I))
         return n
@@ -215,9 +231,8 @@ class Specialist:
                                               detail=f"The ingested OCBC research does not contain a verified forecast for {display_name(key)}."))
         if not forecasts:
             return
-        horizon_text = (task.horizon or "").lower()
         years = sorted(task.horizon_years)
-        through = bool(re.search(r"through|until|till|by|to end|out to|path", horizon_text)) or not years
+        through = wants_path(task.horizon, years)
         today = today_sgt()
 
         def wanted(r) -> bool:
@@ -338,9 +353,14 @@ class Specialist:
         # Credit and equity commentary often sits in table cells (issuer
         # descriptions); forecast tables are handled separately above.
         kinds = ("prose", "table") if self.name in ("credit", "equities") else ("prose",)
+        # Reports whose title names a requested instrument ("Recent high SORA fixings") are read in full.
+        title_terms = [a for k in task.instruments for a in instrument_aliases(k)
+                       if not re.fullmatch(r"\d{1,2}(?:Y|-year| year)", a)]
         hits = []
         for h in handles:
             hits += [(h, x) for x in h.search(query, exact, k=18, kinds=kinds)
+                     if not x.chunk["text"].startswith(("Instrument |", "FX Forecasts"))]
+            hits += [(h, x) for x in h.titled(title_terms, kinds=kinds)
                      if not x.chunk["text"].startswith(("Instrument |", "FX Forecasts"))]
             if want_risks:
                 hits += [(h, x) for x in h.search(query + " risks downside uncertainty pressure", exact, k=12, kinds=kinds)
@@ -364,16 +384,19 @@ class Specialist:
                 for k in task.instruments:
                     if self._mentions(s, instrument_aliases(k)) and s not in mentions[k]:
                         mentions[k].append(s)
-                if TECHNICAL_RE.search(s):
+                target = bool(TARGET_RE.search(s))   # "on track to our long-held target of around 1.4%"
+                if TECHNICAL_RE.search(s) and not target:
                     continue
                 digits = len(NUM_RE.findall(s))
-                view = bool(VIEW_RE.search(s))
+                view = bool(VIEW_RE.search(s)) or target
                 if digits > 18 and not view:
                     continue
                 risk = bool(RISK_RE.search(s))
                 scen = bool(SCENARIO_RE.search(s))
+                # OCBC's explicit call counts extra only when the sentence itself is about what was asked.
+                call = bool(HOUSE_CALL_RE.search(s)) and focus > 0
                 score = (2.0 * min(focus, 3) + 1.0 * min(section_focus, 1) + 1.5 * view
-                         + 1.5 * (risk and want_risks) + 40 * hit.score)
+                         + 2.0 * call + 1.5 * (risk and want_risks) + 40 * hit.score)
                 if not view and not risk:
                     score -= 1.5
                 if DESCRIPTIVE_RE.search(s):

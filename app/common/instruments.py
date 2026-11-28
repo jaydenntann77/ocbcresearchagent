@@ -35,6 +35,19 @@ BENCHMARK_RATES = {
 }
 
 
+# Which currency's interest rates an instrument key is about (SORA -> SGD, UST10Y -> USD, ECBDEPO -> EUR).
+RATE_KEY_CURRENCY = [("SORA", "SGD"), ("SGS", "SGD"), ("SOFR", "USD"), ("FEDFUNDS", "USD"), ("UST", "USD"),
+                     ("ESTR", "EUR"), ("EURIBOR", "EUR"), ("ECB", "EUR"), ("SONIA", "GBP"), ("BOE", "GBP"),
+                     ("TONA", "JPY"), ("BOJ", "JPY"), ("HONIA", "HKD"), ("HIBOR", "HKD"), ("BBSW", "AUD"),
+                     ("RBA", "AUD"), ("SARON", "CHF"), ("CORRA", "CAD")]
+
+
+def rate_currency(key: str) -> str | None:
+    """The currency whose interest rates an instrument key is about, or None for anything else."""
+    k = (key or "").upper()
+    return next((ccy for part, ccy in RATE_KEY_CURRENCY if part in k), None)
+
+
 def find_benchmarks(text: str) -> list[str]:
     """Benchmark overnight rates named in free text, in order of appearance."""
     hits = []

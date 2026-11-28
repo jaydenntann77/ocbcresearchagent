@@ -247,9 +247,9 @@ most 8 model turns. It has eight read-only tools:
 | Tool | What it reads |
 |---|---|
 | `find_client`, `list_clients` | Who a name refers to; clients filtered by RM, segment, pair or free text |
-| `client_overview` | Profile, contacts, activity, per-pair positions, deals maturing in 30 days, recent asks, rule-based pattern notes |
-| `client_trades`, `client_positions`, `past_asks` | Deals (filters: pair, open/closed, product, since), net positions, offsets and rolls, logged asks |
-| `upcoming_maturities` | Open deals maturing in the next N days, book-wide or for one client, with "has rolled this pair before" |
+| `client_overview` | Profile (incl. borrowing and hedging policy), contacts, activity, positions per pair and per swap group, deals maturing in 30 days, recent asks, rule-based pattern notes |
+| `client_trades`, `client_positions`, `past_asks` | Deals (filters: pair or swap group, open/closed, product incl. `irs`, since), net positions or pay-fixed notional, offsets, rolls and re-fixes, logged asks |
+| `upcoming_maturities` | Open FX deals and swaps maturing in the next N days, book-wide or for one client, with "has rolled / re-fixed before", plus the computed maturity profile (per week or month, per client, overall: counts, notional per currency, SGD equivalent) |
 | `ocbc_research` | The full research pipeline (specialists and validator). It returns numbered items R1, R2…; at most 2 calls per answer |
 
 The client tools are views on the client-data service (`app/clientdata/insights.py`). The agent gets names,
@@ -283,7 +283,11 @@ research, and a notice explains why.
 
 **The sales team's rulebook** goes in [`app/orchestrator/playbook.md`](app/orchestrator/playbook.md). It is
 added to the agent's instructions on every answer. The file in the repo holds placeholder defaults until the
-team's own rules arrive. Restart the app after editing it.
+team's own rules arrive. Restart the app after editing it. The defaults cover FX hedges and, for borrowers,
+rate hedges: re-fixing with a pay-fixed swap, forward-starting swaps, caps, collars and subsidised swaps (a
+pay-fixed swap with a sold cap). For each, the playbook says when it can fit and what it gives up. This is
+guidance, not a rule in code: the model chooses which ideas to raise, and levels and suitability are left to the
+desk.
 
 **Cost.** An agent answer makes 2–5 Opus 5.5 calls, plus one research synthesis when it asks OCBC research. Prompt
 caching is on. Expect roughly US$0.10–0.30 per answer; this is an estimate, not metered. Each agent answer counts
@@ -299,6 +303,29 @@ instalment not hedged yet, and a year of logged asks. It is loaded read-only fro
 every date is relative to today ("T-87", "T+4"), so the maturities stay upcoming whenever the app runs. Asks
 logged about it go to the database like any other client's. Regenerate the files with
 `python -m app.clientdata.showcase --write`.
+
+**Rates showcase client.** Crestview Data Centres Pte Ltd (C014, contacts Ryan Goh, CFO, and Michelle Ho) shows
+the same for interest rates. It has an SGD 400m SORA-linked term loan (in its profile: loans are not in the
+sales/Murex export), and a board policy of keeping 50–80% of it fixed with SORA swaps of up to five years, without
+upfront premiums. It holds three pay-fixed SGD SORA swaps (SGD 240m); the SGD 100m one matures within two weeks,
+leaving SGD 140m fixed. One earlier maturity was re-fixed, and a year of logged asks includes a declined cap and a
+question about fixing below the swap rate. A few USD/SGD forwards buy USD for equipment. It is loaded the same way
+from `dummy_data/crestview/` (`python -m app.clientdata.crestview --write`). Nothing in the code refers to it: the
+answers come from the general swap support below and from the playbook.
+
+**Interest rate swaps in the client book** (`app/clientdata/trade_context.py`, `insights.py`):
+
+* Rows in the export's IRD family (group IRS/OIS) are interest rate swaps. `BUY` means the client pays fixed, and
+  *Strike / Rate* is the fixed rate.
+* Swaps are grouped by currency and floating index (*SGD SORA*), never netted with FX. The card shows the
+  pay-fixed and receive-fixed notional outstanding, the next maturity, and the pay-fixed amount left after it.
+* A new swap in the same direction traded within 7 days of an earlier swap's maturity looks like a **re-fix**. A
+  swap maturing within 14 days gets a rule-based note with that history.
+* A research answer about rates (SORA, SGD rates, Fed, USTs…) shows the client's swaps in that currency in the
+  client box. A client with no swaps in it gets no card.
+
+**The book as of today.** The seeded export (C001–C012) is a snapshot of 5 Nov 2026. A deal still marked LIVE
+after its maturity date is read as matured (`app/clientdata/book.py`, `as_of`); the stored rows are unchanged.
 
 ## Dates and freshness
 
@@ -360,9 +387,12 @@ is lost when the Space restarts. Set a monthly spend limit in the Anthropic cons
 python -m pytest tests -v
 ```
 
-This runs 56 automated tests:
+This runs about 300 automated tests:
 
-* **Unit:** window, dates, freshness, horizons, pairs, planner, guardrails, injection detection
+* **Unit:** window, dates, freshness, horizons, pairs, planner (incl. rates questions and currencies named
+  without a pair), guardrails, injection detection, chart-caption handling in retrieval
+* **Client book:** trade context, rolls and re-fixes, interest rate swaps, the maturity profile, the showcase
+  clients (their story holds whatever day the app runs), identification, past asks, the client-data service
 * **Real corpus (read-only):** exact cell values against PDF page words, date confidence, table integrity, routing, no duplicates
 * **Boundaries:** subprocesses install the real service policies and attempt forbidden operations
 * **Fixture scenarios:** a full offline pipeline run against a mocked OCBC site in an isolated temp corpus

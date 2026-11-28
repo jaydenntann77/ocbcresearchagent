@@ -21,7 +21,20 @@ The script uses a fixed seed (`--seed 42`), so everyone gets the same book. It w
 
 Trades run from 4 May to 5 Nov 2026 (the research corpus end date). LIVE trades expire after 5 Nov 2026, so some
 fall inside the Dec-26 / 2027 forecast horizons. "Meridian Foods Holdings" and "Meridian Food Industries" are
-deliberately similar names.
+deliberately similar names. The app reads this book as of today: a trade still marked LIVE after its maturity date
+is shown as matured. The files themselves are never changed.
+
+## Showcase clients (always in the book)
+
+| Folder | Client | What its book shows |
+|---|---|---|
+| `showcase/` | C013 Brightway Engineering Pte Ltd (Amy Lim, Darren Ng) | A USD earner: layered USD/SGD forwards, two rolls, a JPY instalment programme |
+| `crestview/` | C014 Crestview Data Centres Pte Ltd (Ryan Goh, Michelle Ho) | An SGD borrower: pay-fixed SGD SORA interest rate swaps (one maturing within two weeks, one earlier re-fix), plus USD/SGD forwards for equipment |
+
+Both use relative dates like the pattern clients below and are rebuilt with `python -m app.clientdata.showcase
+--write` and `python -m app.clientdata.crestview --write`. Interest rate swaps use the same export columns:
+`Trn.Fmly` IRD, `Trn.Group` IRS, `Trn.Type` OIS. `BUY/SELL` BUY means the client pays fixed, and `Strike / Rate`
+is the fixed rate in %. The rates and FX levels are made up.
 
 ## Pattern test clients (T01-T04) and demo mode
 

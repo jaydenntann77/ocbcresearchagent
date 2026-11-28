@@ -1,0 +1,3 @@
+contact_id,client_id,first_name,last_name,title,email,is_primary
+PC01,C014,Ryan,Goh,CFO,ryan.goh@crestview.example.com,1
+PC02,C014,Michelle,Ho,Treasury Manager,michelle.ho@crestview.example.com,0

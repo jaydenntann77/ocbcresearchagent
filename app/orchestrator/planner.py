@@ -10,11 +10,15 @@ from dataclasses import dataclass, field
 
 from app.common.instruments import COMMODITY_KEYS, find_benchmarks, find_countries, find_currencies, find_pairs
 from app.common.schemas import CorpusConstraints, SpecialistTask
+from app.common.timeutil import today_sgt
 
+# "SGD rates", "USD swap rates", "SGD OIS": a currency's interest rates (not its exchange rate).
+CCY_RATES = (r"(?:sgd|usd|eur|jpy|gbp|aud|nzd|hkd|cny|cnh|myr|thb|idr|krw|inr|singapore|us|euro|japan\w*|uk)"
+             r"(?: dollar)? (?:interest |swap |ois |short[- ]end |long[- ]end )?(?:rates?|ois|curve)")
 WORDS = {
     "fx": r"\b(fx|currenc\w*|exchange rate|forex|dollar|neer|s\$neer|appreciat\w*|depreciat\w*|pairs?)\b",
     "rates": r"\b(interest rates?|rates? outlook|policy rates?|yields?|ust|treasur\w*|sgs|sora|sofr|tonar?|sonia|e-?str|"
-             r"corra|honia|saron|fed\b|fomc|fed funds|ecb|boj|boe|"
+             r"corra|honia|saron|fed\b|fomc|fed funds|ecb|boj|boe|swap rates?|ois|borrowing costs?|" + CCY_RATES + r"|"
              r"curve|swaps?|rate (hikes?|cuts?)|hikes?|cuts?|bond yields?|duration|central bank)\b",
     "macro": r"\b(gdp|inflation|growth|econom\w*|macro|recession|fiscal|budget|cpi|pce|pmi|exports?|trade|labou?r|"
              r"unemployment|commodit\w*|oil|brent|policy|esg|sustainab\w*|climate|carbon|"
@@ -24,8 +28,8 @@ WORDS = {
               r"corporate bonds?|asiadollar|sgd bonds?|new issues?)\b",
 }
 INFO = {
-    "forecast": r"\b(forecasts?|projections?|targets?|expect\w*|through \d{4}|path|end[- ]?\d{4}|levels?|year[- ]end|"
-                r"\d[qQ]\d{2}|outlook|where will)\b",
+    "forecast": r"\b(forecasts?|projections?|targets?|expect\w*|(?:through|into) \d{4}|path|end[- ]?\d{4}|levels?|year[- ]end|"
+                r"\d[qQ]\d{2}|outlook|where will|heading|going|where (?:does|do|is|are) \w+ see|next year)\b",
     "rationale": r"\b(rationale|why|drivers?|reasons?|explain\w*|views?|colou?r|commentary|say|says|summar\w*|thinking|"
                  r"supporting|context|outlook)\b",
     "risks": r"\b(risks?|downside|upside|uncertaint\w*|threats?|concerns?|vulnerab\w*)\b",
@@ -70,6 +74,15 @@ class Plan:
         return self.__dict__.copy()
 
 
+# OCBC quotes these currencies against the USD as XXX/USD; every other currency as USD/XXX.
+USD_QUOTED = ("EUR", "GBP", "AUD", "NZD", "XAU", "XAG")
+
+
+def house_pairs(currencies: list[str]) -> list[str]:
+    """The pairs OCBC publishes for currencies named on their own: JPY -> USDJPY, AUD -> AUDUSD."""
+    return [f"{c}USD" if c in USD_QUOTED else f"USD{c}" for c in currencies if c != "USD"][:2]
+
+
 def _rate_keys(q: str, currencies: list[str], countries: list[str]) -> list[str]:
     low = q.lower()
     keys = []
@@ -83,7 +96,8 @@ def _rate_keys(q: str, currencies: list[str], countries: list[str]) -> list[str]
     for m in re.finditer(r"\b(ust|sgs)\s?(\d{1,2})y\b", low):
         keys.append(f"{m.group(1).upper()}{m.group(2)}Y")
     keys += find_benchmarks(q)  # SORA, TONA, SONIA, €STR, ...
-    generic = re.search(r"interest rates?|rates? outlook|yields?|treasur", low)
+    generic = re.search(r"interest rates?|rates? outlook|yields?|treasur|swap rates?|\bois\b|borrowing costs?|"
+                        + CCY_RATES, low)
     if generic and not keys:
         if "USD" in currencies or "US" in countries or re.search(r"\bus\b|u\.s\.|treasur", low):
             keys += ["FEDFUNDS", "SOFR", "UST2Y", "UST10Y"]
@@ -124,14 +138,23 @@ def plan_request(question: str, previous: dict | None, window: tuple[str, str], 
     rate_keys = _rate_keys(q, currencies, countries) if scores["rates"] > 0 else []
     if rate_keys and re.search(r"fed funds|fed|fomc|sofr|sora|ust|treasur|sgs|\d+[- ]?y", low):
         scores["rates"] += 2  # an explicitly named rate instrument is a rates request in its own right
+    # "the yen", "the Singapore dollar", "AUD outlook": an FX question naming a currency, not a pair, is about
+    # the pair OCBC publishes for it. Added to the instruments only: which desks answer is decided as before.
+    implied = (house_pairs(currencies) if not pairs and not rate_keys and not MAS_RE.search(q)
+               and scores["fx"] > 0 and scores["fx"] >= scores["rates"] else [])
 
     info = [k for k, rx in INFO.items() if re.search(rx, low)]
+    if (pairs or implied or rate_keys or commodity) and info and "forecast" not in info and \
+            re.search(r"\b(views?|think|see|stance|call)\b", low):
+        info.insert(0, "forecast")   # OCBC's view on an instrument it forecasts includes the forecast
     horizon = None
-    m = re.search(r"\b((?:through|until|till|to|by|out to|for|in|end[- ]?of|end[- ]?)\s*(?:end[- ]?)?(20\d{2}|\d[qQ]\d{2}))", q)
+    m = re.search(r"\b((?:into|through|until|till|to|by|out to|for|in|end[- ]?of|end[- ]?)\s*(?:end[- ]?)?(20\d{2}|\d[qQ]\d{2}))", q)
+    if not years and re.search(r"\bnext year\b", low):
+        years = [today_sgt().year + 1]
     if m:
         horizon = m.group(1)
     elif years:
-        horizon = ", ".join(map(str, years))
+        horizon = "next year" if re.search(r"\bnext year\b", low) else ", ".join(map(str, years))
 
     has_entities = bool(pairs or currencies or countries or commodity or issuers or rate_keys)
     inherited = False
@@ -151,7 +174,7 @@ def plan_request(question: str, previous: dict | None, window: tuple[str, str], 
             info = previous.get("info_types", [])
 
     if not info:
-        info = ["forecast", "rationale"] if (pairs or rate_keys or commodity) else ["rationale", "risks"]
+        info = ["forecast", "rationale"] if (pairs or implied or rate_keys or commodity) else ["rationale", "risks"]
     if "forecast" in info and "rationale" not in info and re.search(r"\b(why|rationale|support)", low):
         info.append("rationale")
 
@@ -170,7 +193,7 @@ def plan_request(question: str, previous: dict | None, window: tuple[str, str], 
         # the question itself asks about their domain.
         need = 2 if pairs else 1  # a metals question naming oil or inflation also needs Macro
         selected = ["fx"] + [s for s in selected if s != "fx" and scores[s] >= need]
-    instruments = list(dict.fromkeys(pairs + rate_keys + commodity))
+    instruments = list(dict.fromkeys(pairs + implied + rate_keys + commodity))
     return Plan(question=q, specialists=selected[:3], lead=lead, instruments=instruments, currencies=currencies,
                 countries=countries, issuers=issuers, sectors=[], horizon=horizon, horizon_years=years,
                 info_types=list(dict.fromkeys(info)), inherited=inherited)

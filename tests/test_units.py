@@ -1,11 +1,14 @@
 from datetime import date
 
+import pytest
+
 from app.common.freshness import horizon_passed, label
 from app.common.instruments import find_pairs, instrument_key, normalise_pair
 from app.common.timeutil import fmt_range, horizon_end_date, ingestion_window
 from app.ingestion import dates
 from app.ingestion.chunking import detect_injection
 from app.orchestrator import guardrails, planner
+from app.research.specialists import wants_path
 
 TODAY = date(2026, 11, 1)
 WIN = ("2026-10-26", "2026-11-01")
@@ -67,6 +70,53 @@ def test_planner_fx_question_uses_fx_only():
                              None, WIN)
     assert p.specialists == ["fx"] and p.instruments == ["USDSGD"] and p.horizon_years == [2027]
     assert "forecast" in p.info_types and "rationale" in p.info_types
+
+
+@pytest.mark.parametrize("q,lead,instruments", [
+    ("What is OCBC's view on SGD rates?", "rates", ["SORA", "SGS2Y", "SGS10Y"]),
+    ("Where are SGD swap rates heading?", "rates", ["SORA", "SGS2Y", "SGS10Y"]),
+    ("What does OCBC expect for SORA?", "rates", ["SORA"]),
+    ("What is the outlook for the yen?", "fx", ["USDJPY"]),
+    ("What is OCBC's AUD outlook?", "fx", ["AUDUSD"]),
+    ("Is the Singapore dollar going to strengthen?", "fx", ["USDSGD"]),
+    ("How does OCBC see the ringgit and the baht?", "fx", ["USDMYR", "USDTHB"]),
+    ("What is OCBC's view on MAS policy?", "fx", []),                     # the S$NEER band, not a pair
+])
+def test_planner_reads_rates_and_bare_currencies(q, lead, instruments):
+    p = planner.plan_request(q, None, WIN)
+    assert p.lead == lead and p.instruments == instruments
+    if instruments:
+        assert "forecast" in p.info_types
+
+
+def test_a_named_currency_adds_its_pair_without_changing_the_desks():
+    p = planner.plan_request("What is OCBC's latest view on JPY and the BoJ?", None, WIN)
+    assert "USDJPY" in p.instruments and "rates" in p.specialists
+
+
+def test_view_on_an_instrument_includes_its_forecast():
+    p = planner.plan_request("What is OCBC's view on US Treasury yields?", None, WIN)
+    assert p.lead == "rates" and "UST10Y" in p.instruments and p.info_types[0] == "forecast"
+
+
+def test_chunk_starting_with_a_chart_source_keeps_its_paragraph():
+    from app.research.collections import caption_only
+    assert caption_only("Source: Bloomberg, OCBC Group Research")
+    assert caption_only("Source: MAS, Bloomberg, CEIC, OCBC Group Research\n• short")
+    body = "We continue to see the upward moves in SORA to be non-linear with daily fluctuations. Over the coming " \
+           "months, we expect SORA to move higher to fluctuate around 1.60% level."
+    assert not caption_only("Source: MAS, Bloomberg, CEIC, OCBC Group Research\n� " + body)
+    assert not caption_only(body)
+
+
+def test_into_a_year_means_every_horizon_up_to_it():
+    # A client e-mail: "forecast into 2027" asks for the path from now, so Dec-26 must not be dropped.
+    p = planner.plan_request("Could you send me OCBC's latest USD/SGD forecast into 2027? We are reviewing how much "
+                             "of next year's USD receipts to hedge.", None, WIN)
+    assert p.horizon == "into 2027" and p.horizon_years == [2027] and "forecast" in p.info_types
+    assert wants_path(p.horizon, p.horizon_years)
+    assert wants_path("through 2027", [2027]) and wants_path(None, [])
+    assert not wants_path("in 2027", [2027]) and not wants_path("2027", [2027])
 
 
 def test_planner_routes_rates_and_credit():
@@ -180,3 +230,20 @@ def test_revision_needs_a_later_stated_update_date():
     assert not later_update(undated_new, weekly)    # the newer report must state its update date
     assert not later_update({"publication_date": "2026-11-17", "data_date": "Latest Forecast Update: 2 Nov 2026"},
                             monitor)               # same day as the older report: not later
+
+
+@pytest.mark.parametrize("text,flag", [
+    ("OCBC research gives a direction and levels for SORA into 2027 but no verified forecast.", False),
+    ("OCBC research has a USD/SGD forecast.", False),
+    ("Amy asked whether OCBC still expects USD/SGD to fall.", False),
+    ("OCBC expects SORA to rise to 1.60%.", True),
+    ("OCBC expects SORA to rise, but there is no verified forecast table.", True),
+    ("Our house view sees USD/SGD lower.", True),
+    ("OCBC research has a SORA view but no verified SORA forecast.", False),
+    ("OCBC research has a near-term SORA view but no verified SORA forecast.", False),
+    ("OCBC research has a bearish USD/SGD view.", True),
+    ("OCBC research has a SORA view: SORA rises to 1.60%, and OCBC expects more.", True),
+])
+def test_ocbc_view_check(text, flag):
+    from app.orchestrator.agent import claims_ocbc_view
+    assert claims_ocbc_view(text) is flag

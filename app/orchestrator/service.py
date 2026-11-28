@@ -34,7 +34,8 @@ from datetime import date, datetime  # noqa: E402
 from fastapi import Body, Depends, FastAPI, Header, HTTPException  # noqa: E402
 from fastapi.responses import StreamingResponse  # noqa: E402
 
-from app.common.instruments import CURRENCIES, find_pairs  # noqa: E402
+from app.common.instruments import (CURRENCIES, find_benchmarks, find_currencies, find_pairs,  # noqa: E402
+                                    rate_currency)
 from app.common.schemas import SPECIALIST_LABELS  # noqa: E402
 from app.common.security import require_token  # noqa: E402
 from app.common.timeutil import fmt_dt, fmt_range, now_sgt  # noqa: E402
@@ -59,7 +60,7 @@ AGENT_SUGGESTIONS = [
     "Brief me on Harbourline Logistics before my meeting",
     "Which clients have deals maturing in the next 2 weeks?",
     "What has Kestrel Semiconductor been trading recently?",
-    "Any hedging ideas for Lumina Property Trust?",
+    "Any hedging ideas for Crestview Data Centres?",
     "What's a zero-cost collar and when would a USD earner use one?",
 ]
 MODES = ("auto", "research", "agent")
@@ -233,14 +234,40 @@ def fx_pairs(answer: dict, question: str) -> list[str]:
     return pairs or find_pairs(question)
 
 
+RATES_ASK_RE = re.compile(r"\b(interest rates?|rates? outlook|swap rates?|ois|irs|yields?|(?:[A-Z]{3}) rates)\b", re.I)
+
+
+def rates_asks(answer: dict | None, question: str) -> list[str]:
+    """Interest-rate topics the answer or question is about, as client-book requests ('SGD rates'): from the
+    research plan's rate instruments (SORA -> SGD, UST10Y -> USD), benchmark rates named in the question, or
+    a rates question naming a currency ('SGD swap rates')."""
+    plan = (answer or {}).get("plan") or {}
+    ccys = [rate_currency(k) for k in plan.get("instruments") or []]
+    ccys += [rate_currency(b) for b in find_benchmarks(question or "")]
+    if not any(ccys) and (plan.get("lead") == SPECIALIST_LABELS["rates"] or RATES_ASK_RE.search(question or "")):
+        ccys += [c for c in find_currencies(question or "") if c not in ("XAU", "XAG")]
+    return [f"{c} rates" for c in dict.fromkeys(c for c in ccys if c)]
+
+
+def client_contexts(cid: str, asks: list[str]) -> list[dict]:
+    """The client's trade contexts for the asks. A rates ask the client has no swaps for is left out: a
+    client who never traded an interest rate swap gets no 'no swaps on record' card for a Fed question."""
+    contexts = clientdata.trade_context(cid, asks) or []
+    return [c for c in contexts if not (c.get("rates") and c.get("kind") == "never")]
+
+
 def attach_trade_context(client: dict, answer: dict, question: str, emit) -> None:
     """Internal client data for the client box only (never the research answer): how the
-    confirmed client's own trades in the asked pair(s) relate to this ask."""
+    confirmed client's own trades in the asked pair(s), or their interest rate swaps for a rates
+    question, relate to this ask."""
     pairs = fx_pairs(answer, question)
-    if not pairs:
+    rates = rates_asks(answer, question)
+    lead_rates = (answer.get("plan") or {}).get("lead") == SPECIALIST_LABELS["rates"]
+    asks = (rates + pairs) if lead_rates else (pairs + rates)
+    if not asks:
         return
     emit("Checking the client's trades")
-    contexts = clientdata.trade_context(client["candidates"][0]["client_id"], pairs)
+    contexts = client_contexts(client["candidates"][0]["client_id"], asks)
     if contexts:
         # Research link first (rule-based, never reworded), then optional Haiku wording line by line.
         client["trade_context"] = [trade_note.polish(c | {"research_link": trade_note.research_link(answer, c)})
@@ -248,9 +275,9 @@ def attach_trade_context(client: dict, answer: dict, question: str, emit) -> Non
 
 
 def agent_pairs(answer: dict, question: str, client_id: str) -> list[str]:
-    """Pairs for an agent answer's client card: named in the question, else used by the agent's tools,
-    else the client's most active open pairs."""
-    pairs = find_pairs(question)
+    """Pairs (or rates asks, 'SGD rates') for an agent answer's client card: named in the question, else
+    used by the agent's tools, else the client's most active open pairs and swap groups."""
+    pairs = rates_asks(None, question) + find_pairs(question)
     if not pairs:
         pairs = list(dict.fromkeys(str(t["args"]["pair"]) for t in answer.get("trace") or []
                                    if t.get("ok") and (t.get("args") or {}).get("pair")))
@@ -273,7 +300,7 @@ def attach_agent_trade_context(client: dict, answer: dict, question: str, emit) 
     if not pairs:
         return
     emit("Checking the client's trades")
-    contexts = clientdata.trade_context(cid, pairs)
+    contexts = client_contexts(cid, pairs)
     if contexts:
         quoted = {"table": [r for s in answer.get("sections") or [] for r in s.get("research_tables") or []]}
         client["trade_context"] = [trade_note.polish(c | {"research_link": trade_note.research_link(quoted, c)})

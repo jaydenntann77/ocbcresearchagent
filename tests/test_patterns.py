@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from app.clientdata import generate, patterns, schema, showcase
-from app.clientdata.book import ClientBook
+from app.clientdata.book import ClientBook, as_of
 from app.clientdata.identify import identify
 from app.clientdata.store import Store
 from app.clientdata.trade_context import trade_contexts
@@ -124,13 +124,13 @@ def test_demo_off_hides_pattern_clients(book):
         found = identify(q, cb.clients(), cb.contacts())
         assert all(c.client_id != cid for c in found.candidates)
         assert cb.client(cid) is None and cb.contacts(cid) == [] and cb.interactions(cid) == []
-    assert len(cb.clients()) == 13                                # 12 seeded + the showcase client
+    assert len(cb.clients()) == 14                                # 12 seeded + the two showcase clients
 
 
 def test_demo_on_identifies_pattern_clients(book):
     cb, _ = book
     cb.set_demo(True)
-    assert len(cb.clients()) == 17
+    assert len(cb.clients()) == 18
     for cid, (q, _) in QUESTIONS.items():
         found = identify(q, cb.clients(), cb.contacts())
         assert found.status == "match" and found.candidates[0].client_id == cid
@@ -188,12 +188,13 @@ def test_seeded_clients_unchanged_by_demo_mode(book):
     cb, _ = book
     seeded = generate.generate()
     seeded_only = lambda: [c for c in cb.clients() if c["client_id"].startswith("C")   # noqa: E731
-                           and c["client_id"] not in showcase.CLIENT_IDS]
+                           and c["client_id"] not in cb.showcase_ids()]
     off = seeded_only()
     cb.set_demo(True)
     on = seeded_only()
     assert off == on == sorted(seeded.clients, key=lambda c: c["client_id"])
-    assert cb.trades(cb.client("C008")) == cb.store.trades(cb.client("C008")["sibs_cif"])
+    today = cb._today()
+    assert cb.trades(cb.client("C008")) == [as_of(t, today) for t in cb.store.trades(cb.client("C008")["sibs_cif"])]
 
 
 def test_legacy_pattern_rows_removed_and_user_asks_kept(tmp_path):
