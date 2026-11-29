@@ -397,8 +397,8 @@ def write_files(book: Book, today: date, folder: Path = PATTERN_DIR, files: dict
             t[f] = to_rel(date.fromisoformat(t[f]), today) if t[f] else ""
         for f in STATUS_FIELDS:
             t[f] = ""
-        trades.append([t[f] for f in schema.TRADE_FIELDS])
-    dump(files["trades"], schema.TRADE_HEADERS, trades)   # export-style headers, like dummy_data/trades.csv
+        trades.append([t[f] for f in schema.TRADE_CSV_FIELDS])
+    dump(files["trades"], schema.TRADE_CSV_HEADERS, trades)   # the columns the app reads, like dummy_data/trades.csv
     inter = [r | {"asked_at": to_rel_dt(datetime.fromisoformat(r["asked_at"]), today),
                   "conversation_id": r["conversation_id"] or ""} for r in book.interactions]
     dump(files["interactions"], list(inter[0]), [list(r.values()) for r in inter])

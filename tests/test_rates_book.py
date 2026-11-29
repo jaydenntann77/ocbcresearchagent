@@ -135,7 +135,7 @@ def test_committed_files_hold_only_relative_dates_and_no_status():
         assert not re.search(r"\d{4}-\d{2}-\d{2}", p.read_text(encoding="utf-8")), f"absolute date in {p.name}"
     with (FOLDER / crestview.FILES["trades"]).open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
-    assert list(rows[0]) == schema.TRADE_HEADERS
+    assert list(rows[0]) == schema.TRADE_CSV_HEADERS
     assert all(r["Status (LIVE/MKT_OP/DEAD)"] == "" and patterns.REL_RE.match(r["Expiry Date"]) for r in rows)
 
 

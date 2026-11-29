@@ -39,7 +39,7 @@ is the fixed rate in %. The rates and FX levels are made up.
 ## Pattern test clients (T01-T04) and demo mode
 
 `dummy_data/patterns/` holds four extra clients built to exercise the client-box trade ideas. Its files are
-`patterns_clients.csv`, `patterns_contacts.csv`, `patterns_trades.csv` (all 82 sales/Murex export headers)
+`patterns_clients.csv`, `patterns_contacts.csv`, `patterns_trades.csv` (the same 21 export columns as `trades.csv` above)
 and `patterns_interactions.csv`.
 They are **separate from the 12 clients above**. Those 12 are never date-shifted and never changed.
 
