@@ -375,7 +375,7 @@ is lost when the Space restarts. Set a monthly spend limit in the Anthropic cons
 python -m pytest tests -v
 ```
 
-This runs 300 automated tests. Tests that need particular reports are skipped when those reports aren't loaded:
+This runs 301 automated tests. Tests that need particular reports are skipped when those reports aren't loaded:
 
 * **Unit:** window, dates, freshness, horizons, pairs, planner (incl. rates questions and currencies named
   without a pair), guardrails, injection detection, chart-caption handling in retrieval
