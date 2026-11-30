@@ -16,7 +16,7 @@ The script uses a fixed seed (`--seed 42`), so everyone gets the same book. It w
 |---|---|
 | `clients.csv` | 12 counterparts: segment, industry, hedging profile, preferred pairs, RM and RM team L1–L5 |
 | `contacts.csv` | People at each client. Includes three "Jimmy"s at different clients, for testing ambiguous names |
-| `trades.csv` | ~360 FX spot, forward, swap-leg and option rows using the 82 sales/Murex export columns, in export order |
+| `trades.csv` | ~360 FX spot, forward, swap-leg and option rows. Only the 20 sales/Murex export columns the app reads, plus `Counterpart name` (21 in all, `TRADE_CSV_FIELDS` in `schema.py`), with export headers in export order. The database keeps all 82 |
 | `interactions.csv` | Seeded past client queries, Sep–Nov 2026: the start of the query database |
 
 Trades run from 4 May to 5 Nov 2026 (the research corpus end date). LIVE trades expire after 5 Nov 2026, so some
@@ -39,7 +39,7 @@ is the fixed rate in %. The rates and FX levels are made up.
 ## Pattern test clients (T01-T04) and demo mode
 
 `dummy_data/patterns/` holds four extra clients built to exercise the client-box trade ideas. Its files are
-`patterns_clients.csv`, `patterns_contacts.csv`, `patterns_trades.csv` (same export headers as `trades.csv` above)
+`patterns_clients.csv`, `patterns_contacts.csv`, `patterns_trades.csv` (the same 21 export columns as `trades.csv` above)
 and `patterns_interactions.csv`.
 They are **separate from the 12 clients above**. Those 12 are never date-shifted and never changed.
 

@@ -12,6 +12,13 @@ def test_trade_schema_matches_export_headers():
     assert set(schema.AGENT_TRADE_FIELDS) <= set(schema.TRADE_FIELDS)
 
 
+def test_trades_csv_columns_are_a_subset_in_export_order():
+    assert len(schema.TRADE_CSV_FIELDS) == len(schema.TRADE_CSV_HEADERS) == 21
+    assert [f for f in schema.TRADE_FIELDS if f in schema.TRADE_CSV_FIELDS] == schema.TRADE_CSV_FIELDS
+    assert [h for h in schema.TRADE_HEADERS if h in schema.TRADE_CSV_HEADERS] == schema.TRADE_CSV_HEADERS
+    assert "Counterpart name" in schema.TRADE_CSV_HEADERS
+
+
 def test_generation_is_reproducible():
     a, b = generate.generate(seed=1, n_trades=50), generate.generate(seed=1, n_trades=50)
     assert a.trades == b.trades and a.clients == b.clients and a.interactions == b.interactions
@@ -57,6 +64,8 @@ def test_writers_round_trip(tmp_path):
     conn = sqlite3.connect(db)
     assert conn.execute("select count(*) from trades").fetchone()[0] == len(book.trades)
     assert conn.execute("select count(*) from contacts").fetchone()[0] == len(book.contacts)
+    assert len(conn.execute("select * from trades limit 1").description) == 82   # database keeps every column
     with (tmp_path / "csv" / "trades.csv").open(encoding="utf-8") as f:
-        header = next(csv.reader(f))
-    assert header == schema.TRADE_HEADERS
+        rows = list(csv.reader(f))
+    assert rows[0] == schema.TRADE_CSV_HEADERS
+    assert len(rows) - 1 == len(book.trades)

@@ -6,8 +6,8 @@ Four tables:
 * ``contacts``     people at each client; users ask by person ("Jimmy from Company A"),
                    trades are booked to the company, so this table bridges the two
 * ``trades``       one row per deal (swaps: one row per leg), using the 82 columns of the
-                   sales/Murex export. CSV keeps the export's exact headers; SQLite uses
-                   the snake_case names below.
+                   sales/Murex export. SQLite uses the snake_case names below; the trade CSVs
+                   keep only the columns the app reads (TRADE_CSV_FIELDS), with export headers.
 * ``interactions`` logged client queries - the "longer-term benefit" query database
 """
 from __future__ import annotations
@@ -100,6 +100,18 @@ TRADE_COLUMNS: list[tuple[str, str, str]] = [
 
 TRADE_HEADERS = [h for h, _, _ in TRADE_COLUMNS]
 TRADE_FIELDS = [f for _, f, _ in TRADE_COLUMNS]
+
+# The trade columns the dummy_data trade CSVs keep (trades.csv and the showcase / crestview / patterns
+# *_trades.csv): the ones the app reads from a trade, plus the counterpart name so the files stay readable.
+# Export headers and export order. The database keeps all 82 columns, and the loader fills any column a
+# file leaves out with a blank.
+_TRADE_CSV_KEEP = {
+    "trn_internal", "package_ref", "counterpart_name", "trn_date", "period_end", "instrument_label",
+    "dcr_opt_instrument", "ccy1", "notional1", "ccy2", "notional2", "strike_rate", "notional_sgd", "strategy",
+    "trn_family", "trn_group", "trn_type", "status", "expiry_date", "buy_sell", "sibs_cif",
+}
+TRADE_CSV_FIELDS = [f for f in TRADE_FIELDS if f in _TRADE_CSV_KEEP]
+TRADE_CSV_HEADERS = [h for h, f, _ in TRADE_COLUMNS if f in _TRADE_CSV_KEEP]
 
 # The ~15 columns the agent actually needs for "client data" answers.
 AGENT_TRADE_FIELDS = [

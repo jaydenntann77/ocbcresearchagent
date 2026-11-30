@@ -77,10 +77,10 @@ def test_committed_files_hold_only_relative_dates_and_no_status():
     import csv
     with (folder / "patterns_trades.csv").open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
-    assert list(rows[0]) == schema.TRADE_HEADERS
+    assert list(rows[0]) == schema.TRADE_CSV_HEADERS
     for r in rows:
         assert r["Status (LIVE/MKT_OP/DEAD)"] == ""
-        for h in ("Trn.Date", "Date: Period calc. start", "Date: Period calc. end", "Expiry Date", "Sys.Date"):
+        for h in ("Trn.Date", "Date: Period calc. end", "Expiry Date"):
             assert patterns.REL_RE.match(r[h]), (h, r[h])
     assert not list(DUMMY.glob("patterns_*.csv"))                 # old top-level snapshot files removed
 
@@ -105,7 +105,7 @@ def test_load_resolves_dates_and_computes_status(today):
         assert set(t) == set(schema.TRADE_FIELDS)
         assert t["status"] == ("LIVE" if t["expiry_date"] >= today.isoformat() else "DEAD")
         assert t["trn_date"] <= today.isoformat() and t["expiry_date"] >= t["trn_date"]
-        for f in ("trn_date", "period_start", "period_end", "expiry_date", "sys_date"):
+        for f in ("trn_date", "period_end", "expiry_date"):
             assert date.fromisoformat(t[f]).weekday() < 5, (f, t[f])          # no weekend dates
         assert isinstance(t["notional1"], float)
         if t["status"] == "DEAD":

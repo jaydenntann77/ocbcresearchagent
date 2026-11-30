@@ -405,11 +405,11 @@ def write_csvs(book: Book, out_dir: Path = CSV_DIR) -> list[Path]:
             w.writeheader()
             w.writerows(rows)
         paths.append(p)
-    p = out_dir / "trades.csv"  # export-style headers, exactly as in the sales report
+    p = out_dir / "trades.csv"  # only the columns the app reads, with the sales report's headers and order
     with p.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(schema.TRADE_HEADERS)
-        w.writerows([[t[k] for k in schema.TRADE_FIELDS] for t in book.trades])
+        w.writerow(schema.TRADE_CSV_HEADERS)
+        w.writerows([[t[k] for k in schema.TRADE_CSV_FIELDS] for t in book.trades])
     paths.append(p)
     return paths
 
