@@ -39,7 +39,7 @@ FORECAST_LABEL = "OCBC research + internal data"
 
 # ------------------------------------------------------------------ research link
 def research_link(answer: dict, ctx: dict) -> dict | None:
-    """'OCBC forecast path USD/SGD: 1.28 (Dec-26) -> 1.25 (Dec-27); client is net SELL USD 38.8m.'"""
+    """'OCBC forecast path USD/SGD: <value> (Dec-26) -> <value> (Dec-27); client is net SELL USD 38.8m.'"""
     net = ctx.get("net")
     key = pair_key(ctx.get("pair") or "")
     if not net or not key:

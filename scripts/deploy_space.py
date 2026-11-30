@@ -41,7 +41,7 @@ statement cited to a document page and validated before it is shown. The corpus 
 
 Source code: https://github.com/jaydenntann77/ocbcresearchagent
 """
-EXCLUDE_PREFIXES = (".claude/", "data/", ".env")
+EXCLUDE_PREFIXES = (".claude/", "data/", "presentation/", ".env")
 
 
 def source_files() -> list[str]:

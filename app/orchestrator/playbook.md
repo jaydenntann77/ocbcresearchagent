@@ -1,4 +1,4 @@
-# Sales team playbook (placeholder)
+# Sales team playbook (starter version)
 
 This file is added to the agent's instructions on every agent-mode answer. Replace it with the sales
 team's own rulebook when it arrives; no code change is needed (restart the app to pick it up).

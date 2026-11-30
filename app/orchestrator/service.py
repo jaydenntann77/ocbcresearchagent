@@ -562,7 +562,7 @@ def chat(payload: dict = Body(...), x_ra_session: str = Header(default="local"))
             command = model_switch.parse_command(question)
             pick = clientdata.resolve_pick(question, pending["candidates"]) if pending and not command else None
             if command:
-                # "turn on vincent claude api" etc.: no research; ask Yes/No before anything changes.
+                # "turn on the claude api" etc.: no research; ask Yes/No before anything changes.
                 answer, state = _simple(question, "info", ""), prior
                 answer.update(suggestions=[], model_switch=model_switch.proposal(command))
             elif pick:

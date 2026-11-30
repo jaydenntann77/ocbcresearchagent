@@ -102,10 +102,10 @@ def test_view_on_an_instrument_includes_its_forecast():
 def test_chunk_starting_with_a_chart_source_keeps_its_paragraph():
     from app.research.collections import caption_only
     assert caption_only("Source: Bloomberg, OCBC Group Research")
-    assert caption_only("Source: MAS, Bloomberg, CEIC, OCBC Group Research\n• short")
-    body = "We continue to see the upward moves in SORA to be non-linear with daily fluctuations. Over the coming " \
-           "months, we expect SORA to move higher to fluctuate around 1.60% level."
-    assert not caption_only("Source: MAS, Bloomberg, CEIC, OCBC Group Research\n� " + body)
+    assert caption_only("Source: Example Data, OCBC Group Research\n• short")
+    body = "We expect the example rate to rise gradually and then settle. This made-up paragraph is long enough to " \
+           "count as research content, not as the caption of a chart."
+    assert not caption_only("Source: Example Data, OCBC Group Research\n� " + body)
     assert not caption_only(body)
 
 
@@ -236,13 +236,13 @@ def test_revision_needs_a_later_stated_update_date():
     ("OCBC research gives a direction and levels for SORA into 2027 but no verified forecast.", False),
     ("OCBC research has a USD/SGD forecast.", False),
     ("Amy asked whether OCBC still expects USD/SGD to fall.", False),
-    ("OCBC expects SORA to rise to 1.60%.", True),
+    ("OCBC expects SORA to rise to 5.00%.", True),
     ("OCBC expects SORA to rise, but there is no verified forecast table.", True),
     ("Our house view sees USD/SGD lower.", True),
     ("OCBC research has a SORA view but no verified SORA forecast.", False),
     ("OCBC research has a near-term SORA view but no verified SORA forecast.", False),
     ("OCBC research has a bearish USD/SGD view.", True),
-    ("OCBC research has a SORA view: SORA rises to 1.60%, and OCBC expects more.", True),
+    ("OCBC research has a SORA view: SORA rises to 5.00%, and OCBC expects more.", True),
 ])
 def test_ocbc_view_check(text, flag):
     from app.orchestrator.agent import claims_ocbc_view

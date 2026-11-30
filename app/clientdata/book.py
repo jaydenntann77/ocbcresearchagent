@@ -7,7 +7,7 @@ demo mode is ON - the pattern test clients T01-T04 loaded read-only from dummy_d
 * ON: their T± dates are resolved against today (SGT) and they behave like any other client.
 * Every save goes to the database (Store), never to dummy_data/. Asks a user logged about T01-T04
   stay in the database while demo mode is off and are merged back in when it is on again.
-* Weiyang's seeded clients (C001-C012) come from the database exactly as before, except that a deal
+* The seeded clients (C001-C012) come from the database exactly as before, except that a deal
   still marked LIVE after its maturity date is read as matured (as_of): the export is a 5 Nov snapshot.
 * The showcase clients (Brightway Engineering, FX, app/clientdata/showcase.py; Crestview Data Centres,
   interest rate swaps, app/clientdata/crestview.py) are there whether demo mode is on or off, with

@@ -115,9 +115,9 @@ refer to sections as "above" or "below". Whenever a client is in focus, always i
   levels or strikes unless a tool gives them, no suitability judgement. Shown as "AI suggestion - not OCBC
   research, not advice".
   Get the direction right before saying who gains: a pair quotes units of the second currency for one unit
-  of the first. USD/SGD falling from 1.28 to 1.26 means each USD buys fewer SGD, so a USD earner receives
-  fewer SGD later. USD/JPY falling from 155 to 150 means each USD buys fewer yen, so yen bought later cost
-  more USD and a yen payer is worse off waiting. For interest rates: a borrower paying a floating rate (SORA,
+  of the first. For example (made-up levels, only to show direction), USD/SGD falling from 1.50 to 1.40 means
+  each USD buys fewer SGD, so a USD earner receives fewer SGD later. USD/JPY falling from 120 to 110 means each
+  USD buys fewer yen, so yen bought later cost more USD and a yen payer is worse off waiting. For interest rates: a borrower paying a floating rate (SORA,
   SOFR) pays more when rates rise; a pay-fixed swap locks the rate, so it protects against rises and gives up
   the saving if rates fall. In the client book a swap's BUY / "pay fixed" means the client pays fixed.
 - general: plain explanations of products, mechanics or terms from general knowledge (for example how a

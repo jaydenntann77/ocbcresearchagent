@@ -1,9 +1,28 @@
 # Test results
 
+## Latest automated tests: 30 November 2026
+
+Run with `python -m pytest tests -q` on Windows 11 and Python 3.10.11. There are 300 tests, and none failed.
+
+| Setup | Passed | Skipped | Failed |
+|---|--:|--:|--:|
+| With the research library (30 October – 28 November 2026) | 298 | 2 | 0 |
+| Fresh copy, without a research library, API key or password | 288 | 12 | 0 |
+
+* With the library, the 2 skipped tests check a 26 October report that is no longer in its date range.
+* Without it, all 11 tests that check real reports are skipped, along with 1 access test that needs the library.
+
+The end-to-end and manual checks below are from 1 November 2026, before the client assistant was added. They
+haven't been run again since.
+
+---
+
+## Earlier checks: 1 November 2026
+
 Run on 1 Nov 2026 (SGT), Windows 11, Python 3.10.11, against the real corpus ingested the same day
 (26 Oct – 1 Nov 2026, 25 documents).
 
-## Automated tests: `python -m pytest tests -v`: **56 passed**
+### Automated tests: `python -m pytest tests -v`: **56 passed**
 
 | Suite | Tests | What it proves |
 |---|--:|---|
@@ -17,7 +36,7 @@ One run, made while the live stack was mid-way through an admin refresh, reporte
 all passed, and it could not be reproduced. Treat it as a possible flake in the subprocess-based fixture
 runner.
 
-## End-to-end scenarios: `python -m tests.e2e_scenarios`: **16/16 passed**
+### End-to-end scenarios: `python -m tests.e2e_scenarios`: **16/16 passed**
 
 Full evidence is in [scenario_results.md](scenario_results.md). Each required scenario and how it was exercised:
 
@@ -36,7 +55,7 @@ Full evidence is in [scenario_results.md](scenario_results.md). Each required sc
 | Attempted orchestrator corpus-access call | Live HTTP + process policy | PASS. 401/403/404 on every probe; in-process attempts denied. |
 | Attempted specialist user-facing message | Contract + routing | PASS. Rejected by strict schema; no gateway route. |
 
-## Manual / UI verification (built-in browser)
+### Manual / UI verification (built-in browser)
 
 * **Desktop (1360×860).** Empty state with suggestions. Live progress steps ("Reviewing FX research"). Answer card with status, mode and specialist badges; the four-date strip; forecast table with right-aligned tabular numbers and calendar/relative groups; verbatim source notes; rationale with source, date and freshness meta; sources list.
 * **Source drawer.** A citation opens the drawer showing the dates (listing, printed, data date), freshness rule, page and document ID. The rendered page shows the cited USD-SGD row highlighted (FX Weekly p.6). "Open PDF at page 6" and "Original on ocbc.com" links are present.
@@ -51,7 +70,7 @@ Full evidence is in [scenario_results.md](scenario_results.md). Each required sc
   * Cron `0 8 * * *` saved, next run 08:00 SGT. An invalid cron is rejected (400). The schedule was cleared afterwards.
   * An admin-triggered refresh ran with 25 unchanged, 106 excluded and no errors. A concurrent second refresh is rejected (409).
 
-## Model-assisted mode (live Claude API)
+### Model-assisted mode (live Claude API)
 
 After an API key was added, the stack was restarted in model-assisted mode (`claude-opus-5-5`) and all
 **16/16** end-to-end scenarios passed again. On the USD/SGD question (13.5 s):
@@ -62,6 +81,6 @@ After an API key was added, the stack was restarted in model-assisted mode (`cla
 
 Refusal and API-error fallbacks were not triggered.
 
-## Not tested / unavailable conditions
+### Not tested / unavailable conditions
 * **Real-site failure modes.** Inaccessible documents, a failing section, quarantined dates, duplicates and malicious documents did not occur on the live site in this window. They are covered only by fixtures.
 * **Browsers.** No cross-browser testing beyond the built-in Chromium pane. No screen-reader audit.

@@ -10,7 +10,7 @@ This is defence in depth on top of the primary boundaries:
     retrieval credentials - it can only call narrow HTTP endpoints;
   * services authenticate each other with per-launch scoped tokens.
 For production, also run each service under its own OS account with
-filesystem ACLs and an egress firewall (documented in README).
+filesystem ACLs and an egress firewall (see docs/technical-reference.md).
 """
 from __future__ import annotations
 

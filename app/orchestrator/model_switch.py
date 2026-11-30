@@ -1,11 +1,11 @@
-"""The "Vincent Claude API" switch: ONE in-memory on/off switch for every model call.
+"""The Claude API switch: ONE in-memory on/off switch for every model call.
 
 * Model use needs BOTH a key in .env (ANTHROPIC_API_KEY; only checked for being non-empty, never
   read out, printed or logged) AND this switch ON.
 * The switch lives in the orchestrator's memory, so it is OFF by default and after every restart.
   While OFF nothing calls Anthropic: answer synthesis, the Haiku query rewrite, the client-memory
   summary and the trade-note wording all check `enabled()` before creating a client.
-* It is changed from the chat ("turn on vincent claude api", "disable the api", ...) and only after
+* It is changed from the chat ("turn on the claude api", "disable the api", ...) and only after
   the user confirms with Yes.
 * Hosted demo (RA_PUBLIC_MODE=1): the switch does not apply. Model use works as before - key present
   means on, with the existing daily cap - and the chat command is refused.
@@ -59,7 +59,7 @@ OFF_WORDS = {"disable", "deactivate", "stop", "pause"}
 PHRASAL = {"turn", "switch", "put", "flip"}          # turn/switch ... on|off
 TARGETS = {"claude", "api", "apis", "model", "models", "llm", "anthropic", "ai", "haiku", "opus"}
 FILLER = {"please", "pls", "plz", "the", "a", "an", "my", "our", "now", "it", "can", "could", "would", "you",
-          "kindly", "vincent", "vincents", "mode", "for", "me", "us", "again", "back", "just", "go", "ahead",
+          "kindly", "mode", "for", "me", "us", "again", "back", "just", "go", "ahead",
           "and", "to", "i", "want", "wanna", "lets", "let", "using", "use", "of", "thanks", "thank", "hey", "hi",
           "ok", "okay", "claudes", "access", "calls", "mode's", "usage"}
 NO_TARGET_OK = {"enable", "disable", "activate", "deactivate"}   # "turn off" / "disable" alone also count

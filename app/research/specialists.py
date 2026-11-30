@@ -29,10 +29,10 @@ VIEW_RE = re.compile(
 TECHNICAL_RE = re.compile(
     r"\b(support at|resistance at|resistance|RSI|DMA|momentum|overbought|oversold|daily chart|fibo|retracement|"
     r"technically|last at|last closed|closed at|levels?\.)\b", re.I)
-# A stated target is OCBC's call even in a sentence that also gives the latest level ("was last at 1.372%").
+# A stated target is OCBC's call even in a sentence that also gives the latest level ("was last at X%").
 TARGET_RE = re.compile(r"\bour (?:[\w-]+ )?targets?\b|\bon track (?:to|for)\b", re.I)
-# OCBC's own explicit call ("we expect SORA to move higher", "we maintain our ... view") ranks above hedged
-# commentary ("SORA may also be playing catch-up").
+# OCBC's own explicit call ("we expect rates to rise", "we maintain our ... view") ranks above hedged
+# commentary ("rates may also edge up").
 HOUSE_CALL_RE = re.compile(r"\bwe (?:continue to |still )?(?:expect|see|forecast|look for|maintain|project|anticipate|"
                            r"keep|hold on to)\b|\bour (?:[\w-]+ )?(?:view|forecast|target|call|base[- ]case)\b", re.I)
 RISK_RE = re.compile(
@@ -353,7 +353,7 @@ class Specialist:
         # Credit and equity commentary often sits in table cells (issuer
         # descriptions); forecast tables are handled separately above.
         kinds = ("prose", "table") if self.name in ("credit", "equities") else ("prose",)
-        # Reports whose title names a requested instrument ("Recent high SORA fixings") are read in full.
+        # Reports whose title names a requested instrument ("SORA outlook") are read in full.
         title_terms = [a for k in task.instruments for a in instrument_aliases(k)
                        if not re.fullmatch(r"\d{1,2}(?:Y|-year| year)", a)]
         hits = []
@@ -384,7 +384,7 @@ class Specialist:
                 for k in task.instruments:
                     if self._mentions(s, instrument_aliases(k)) and s not in mentions[k]:
                         mentions[k].append(s)
-                target = bool(TARGET_RE.search(s))   # "on track to our long-held target of around 1.4%"
+                target = bool(TARGET_RE.search(s))   # "on track to our target of around X%"
                 if TECHNICAL_RE.search(s) and not target:
                     continue
                 digits = len(NUM_RE.findall(s))

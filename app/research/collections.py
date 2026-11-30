@@ -34,7 +34,7 @@ _SOURCE_RE = re.compile(r"^\W*\d*\s*Source:")
 
 def caption_only(text: str) -> bool:
     """A chart caption or source line with no research content. A chunk that only STARTS with the source
-    line of the chart above it ("Source: MAS, Bloomberg ... Research\\n• We continue to see ...") keeps
+    line of the chart above it ("Source: MAS, Bloomberg ... Research\\n• We expect ...") keeps
     the paragraph that follows."""
     if len(text) < 120:
         return True
@@ -127,7 +127,7 @@ class CollectionHandle:
     def titled(self, terms: list[str], docs: int = 2, kinds: tuple[str, ...] = ("prose",),
                score: float = 0.04) -> list[Hit]:
         """Every chunk of the `docs` newest reports whose title names one of `terms` (whole words; codes such
-        as SORA case-sensitive). A report titled "Recent high SORA fixings" is about SORA even when a long
+        as SORA case-sensitive). A report titled "SORA outlook" is about SORA even when a long
         question's wording ranks its chunks below the general commentary that mentions SORA in passing."""
         pats = [re.compile(rf"(?<![A-Za-z]){re.escape(t)}(?![A-Za-z])", 0 if re.fullmatch(r"[A-Z$/\-]{3,8}", t)
                            else re.I) for t in terms if t and len(t) >= 3]

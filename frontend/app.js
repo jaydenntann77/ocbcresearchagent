@@ -744,7 +744,7 @@ function renderAgentAnswer(a, mid) {
 
 
 // ------------------------------------------------------------------ Claude API switch
-// A chat command ("turn on vincent claude api") shows this box; only Yes changes anything.
+// A chat command ("turn on the claude api") shows this box; only Yes changes anything.
 function modelSwitchBox(a, mid, cid) {
   const box = el("div", { class: "notice info model-switch" });
   const draw = (m) => {

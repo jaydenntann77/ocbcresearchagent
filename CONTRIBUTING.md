@@ -37,7 +37,8 @@ python -m app.ingestion.run
 The step above downloads your own copy of the last 7 days of OCBC research (2–3 minutes).
 
 Optional: to see model-written summaries, copy `.env.example` to `.env` and set your **own**
-`ANTHROPIC_API_KEY`. Without a key the app runs in quote-only mode, which is fine for testing most changes.
+`ANTHROPIC_API_KEY`. Restart the app, then click the **Extractive mode** badge to turn the AI on (it starts off
+every time). Without a key the app runs in quote-only mode, which is fine for testing most changes.
 Never commit `.env`; it is git-ignored.
 
 ## 2. Run your own copy
@@ -85,7 +86,7 @@ two files unless your change is meant to update the published results.
    git push -u origin my-change-name
    ```
 3. On GitHub, open a **pull request** into `main`. In the description, say what you changed and why, and paste
-   the last line of the `pytest` output, e.g. `57 passed`.
+   the last line of the `pytest` output, e.g. `298 passed, 2 skipped`.
 4. The maintainer reviews it. Expect questions or requested changes before it is merged.
 
 ## Where things live
@@ -105,13 +106,13 @@ two files unless your change is meant to update the published results.
 | Answer-checking rules | `app/validator/checks.py` |
 | Look and feel | `frontend/` (`index.html`, `styles.css`, `app.js`) |
 
-The README explains the full architecture.
+The [technical reference](docs/technical-reference.md) explains the full architecture.
 
 ## Ground rules
 
 These keep answers accurate and the live server safe. Pull requests that break them won't be merged.
 
-* **Every fact must come from an OCBC PDF.** Don't add code that lets the AI use its own knowledge, search the web, or make investment recommendations.
+* **Research facts must come from OCBC reports, and client facts from the client book.** Don't add web search, live prices or market views without a source. Trade ideas belong only in the labelled AI suggestion section, must follow the playbook, and must never judge suitability. General explanations, such as how a collar works, must stay labelled as general.
 * **Don't weaken the safety checks.** Leave the access controls in `app/common/guard.py`, the service tokens, the validator checks and the hosted-mode limits (password, rate limits, daily model cap) intact. If you think one needs changing, explain why in the pull request.
 * **Never commit secrets or data.** That means `.env`, API keys, passwords, and anything in `data/`.
 * **Don't add tests that need network access or an API key.** Keep tests runnable offline by anyone.

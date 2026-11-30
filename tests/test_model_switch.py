@@ -1,4 +1,4 @@
-"""The "Vincent Claude API" switch: one in-memory switch gates every model call; OFF by default and
+"""The Claude API switch: one in-memory switch gates every model call; OFF by default and
 after every restart; changed from the chat only after Yes; refused in public mode. All offline:
 the key is fake and the Anthropic client is mocked."""
 import json
@@ -28,9 +28,9 @@ def fresh_switch(monkeypatch):
 
 # ------------------------------------------------------------------ command matching
 @pytest.mark.parametrize("text", [
-    "turn on vincent claude api", "activate claude", "enable the api", "switch on AI mode", "Turn ON Claude API!",
+    "turn on the claude api", "activate claude", "enable the api", "switch on AI mode", "Turn ON Claude API!",
     "please turn the claude api on", "can you enable claude", "turn on", "start using the model", "enable",
-    "Switch on Vincent's Claude API please", "turn on ai-mode",
+    "Switch on the Claude API please", "turn on ai-mode",
 ])
 def test_on_commands(text):
     assert model_switch.parse_command(text) == "on"
@@ -38,7 +38,7 @@ def test_on_commands(text):
 
 @pytest.mark.parametrize("text", [
     "turn off", "deactivate claude", "disable the api", "switch off AI mode", "stop the claude api",
-    "please turn the model off", "Turn OFF Vincent Claude API.", "disable",
+    "please turn the model off", "Turn OFF the Claude API.", "disable",
 ])
 def test_off_commands(text):
     assert model_switch.parse_command(text) == "off"
@@ -189,7 +189,7 @@ def confirm(r, yes):
     return c.post(f"/v1/conversations/{r['cid']}/messages/{r['mid']}/model-switch", json={"confirm": yes}, headers=h)
 
 out = {}
-r = chat("turn on vincent claude api")
+r = chat("turn on the claude api")
 out["ask"] = r["answer"]["model_switch"]
 out["no_research"] = r["answer"]["status"] == "info" and not r["answer"].get("plan")
 if sys.argv[2] == "public":

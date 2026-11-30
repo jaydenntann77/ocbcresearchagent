@@ -12,7 +12,7 @@ This module is also the TOOL that (re)creates those files:
 
     python -m app.clientdata.patterns --write     # regenerate dummy_data/patterns/*.csv from build()
 
-Everything is FICTIONAL (names, CIFs, trade numbers, levels; emails @example.com). Weiyang's 12 seeded
+Everything is FICTIONAL (names, CIFs, trade numbers, levels; emails @example.com). The 12 seeded
 clients (C001-C012, dummy_data/*.csv, generate.py) are separate and never date-shifted.
 """
 from __future__ import annotations
