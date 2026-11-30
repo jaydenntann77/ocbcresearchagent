@@ -49,7 +49,6 @@ RMS = [
     ("RM004", "Daniel Koh", "Global Wealth Management", "Private Banking", "PB Greater China"),
     ("RM005", "Aisha Rahman", "Global Treasury", "Financial Institutions", "FI & NBFI"),
 ]
-DEALERS = [("D101", "KEVIN.ONG"), ("D102", "SARAH.CHUA"), ("D103", "RYAN.TEO"), ("D104", "MEI.HO")]
 
 # name, label, aliases, seg, industry, country, profile, notes, pairs, rm
 CLIENTS = [
@@ -219,7 +218,7 @@ def _make_trade(rng, c, pair, kind, contract_no, days, spot_on) -> list[dict]:
     tdate = rng.choice(days)
     spots_t = spot_on(tdate)
     spot = spots_t[pair]
-    dealer_id, dealer = rng.choice(DEALERS)
+    rng.randrange(4)   # no longer stored, see leg()
 
     # client direction from their profile
     if c["profile"] == "USD earner" and ccy1 == "USD":
@@ -241,8 +240,7 @@ def _make_trade(rng, c, pair, kind, contract_no, days, spot_on) -> list[dict]:
     margin = margin_pips * pip
     carry = rng.uniform(-0.02, 0.02)  # annual fwd points as % of spot, made up
 
-    def leg(months: int | None, leg_side: str, suffix: str, trn_type: str, label: str, strike_override=None,
-            option: str | None = None):
+    def leg(months: int | None, leg_side: str, suffix: str, trn_type: str, label: str, strike_override=None):
         if months is None:
             expiry = add_business_days(tdate, 2)
             tenor_y = 2 / 365
@@ -253,45 +251,18 @@ def _make_trade(rng, c, pair, kind, contract_no, days, spot_on) -> list[dict]:
         client_rate = outright + (margin if leg_side == "BUY" else -margin)
         strike = strike_override if strike_override is not None else round(client_rate, dp + 1)
         notional2 = round(notional1 * strike, 2)
-        credit_fcy = round(notional1 * margin, 2)       # in ccy2
-        credit_sgd = round(to_sgd(credit_fcy, ccy2, spots_t), 2)
-        status, last_op = _status(rng, expiry)
-        mtm = _mtm(notional1, strike, leg_side, ccy2, pair, expiry, status, carry, spot_on, option)
-        npv0, s0, npv1, s1, npv2, s2 = mtm
+        status = _status(rng, expiry)
+        # Random numbers behind details the sample data no longer stores. They are still drawn, in the same
+        # order, so that every sample client, trade and logged question stays exactly the same.
+        rng.random(), rng.random(), rng.randint(8, 17), rng.randint(0, 59), rng.randint(0, 59)
         return {
-            "contract_ref": f"{contract_no}", "package_ref": "", "trn_internal": f"{contract_no}{suffix}",
-            "portfolio": {"FI": "SG_FX_SALES_FI", "PB": "SG_FX_SALES_PB"}.get(c["cust_seg"], "SG_FX_SALES_CORP"),
-            "trade_category": "Sales", "dealer": dealer, "remark": "", "counterpart_label": c["counterpart_label"],
-            "counterpart_name": c["counterpart_name"], "cust_seg": c["cust_seg"], "cust_rm": c["cust_rm"],
-            "trn_date": tdate.isoformat(), "period_start": tdate.isoformat(), "period_end": expiry.isoformat(),
-            "instrument_label": label, "dcr_opt_instrument": "", "ccy1": ccy1, "notional1": notional1,
-            "ccy2": ccy2, "notional2": notional2, "initial_price": spot, "strike_rate": strike,
-            "sale_credit_ccy": ccy2, "sales_fx_margin_fcy": round(margin, dp + 2),
-            "amt_sales_credit_udf_fcy": credit_fcy, "total_sale_credit_fcy": credit_fcy, "nominal_ccy": ccy1,
-            "nominal_amt_adj": notional1, "notional_sgd": round(to_sgd(notional1, ccy1, spots_t), 2),
-            "sales_fx_margin_sgd": round(to_sgd(margin, ccy2, spots_t), 6),
-            "amt_sales_credit_udf_sgd": credit_sgd, "total_sales_credit_sgd": credit_sgd,
-            "cost_centre": "SGTM" + {"LC": "101", "SME": "102", "FI": "201", "PB": "301"}[c["cust_seg"]],
+            "package_ref": "", "trn_internal": f"{contract_no}{suffix}", "counterpart_name": c["counterpart_name"],
+            "trn_date": tdate.isoformat(), "period_end": expiry.isoformat(), "instrument_label": label,
+            "dcr_opt_instrument": "", "ccy1": ccy1, "notional1": notional1, "ccy2": ccy2, "notional2": notional2,
+            "strike_rate": strike, "notional_sgd": round(to_sgd(notional1, ccy1, spots_t), 2),
             "strategy": "CLIENT_HEDGE" if c["profile"] != "investor" else "CLIENT_INVEST",
             "trn_family": "CURR", "trn_group": "FXD", "trn_type": trn_type, "status": status,
-            "ta_rm_id": c["customer_rm_code"], "expiry_date": expiry.isoformat(),
-            "trn_external": f"EXT{contract_no}{suffix}", "buy_sell": leg_side,
-            "spot_margin": round(margin, dp + 2), "comment_1": "", "sibs_cif": c["sibs_cif"],
-            "rm_team_l1": c["rm_team_l1"], "rm_team_l2": c["rm_team_l2"], "rm_team_l3": c["rm_team_l3"],
-            "rm_team_l4": c["rm_team_l4"], "rm_team_l5": c["rm_team_l5"], "customer_rm_code": c["customer_rm_code"],
-            "amendment_status": "Amended" if rng.random() < 0.05 else "Not amended",
-            "contract_na_event_action": "", "security_isin": "", "contract_source_module": "FX",
-            "last_market_operation": last_op,
-            "contract_last_event": "Amendment" if rng.random() < 0.05 else "Insertion",
-            "contract_last_impact_event": last_op, "sys_date": tdate.isoformat(),
-            "sys_time": f"{rng.randint(8, 17):02d}:{rng.randint(0, 59):02d}:{rng.randint(0, 59):02d}",
-            "nfin_npv0": npv0, "nfin_npv0s": round(npv0 * s0, 2) if ccy2 != "SGD" else npv0, "fxspot0s": s0,
-            "nfin_npv1": npv1, "fxspot1s": s1, "nfin_npv1s": round(npv1 * s1, 2) if ccy2 != "SGD" else npv1,
-            "nfin_npv2": npv2, "fxspot2s": s2, "nfin_npv2s": round(npv2 * s2, 2) if ccy2 != "SGD" else npv2,
-            "pl_ccy": ccy2, "entity": "OCBC SG", "entity_accounting_ccy": "SGD", "external_inter_intra": "External",
-            "internal": "N", "dealer_id": dealer_id, "contract_origin_ref": "", "replacement_origin_nb": "",
-            "trader_credit_udf_fcy": round(credit_fcy * 0.2, 2), "trader_credit_udf_sgd": round(credit_sgd * 0.2, 2),
-            "total_client_markup_fcy": credit_fcy, "total_client_markup_sgd": credit_sgd, "replacement_date": "",
+            "expiry_date": expiry.isoformat(), "buy_sell": leg_side, "sibs_cif": c["sibs_cif"],
         }
 
     slash = f"{ccy1}/{ccy2}"
@@ -300,7 +271,7 @@ def _make_trade(rng, c, pair, kind, contract_no, days, spot_on) -> list[dict]:
     if kind == "FWD":
         m = rng.choice([1, 2, 3, 3, 6, 6, 9, 12])
         t = leg(m, side, "", "FXD", f"{slash} Fwd {m}M")
-        t["remark"] = rng.choice(["", "Layered hedge", "Invoice hedge", "Rolled from prior fwd"])
+        rng.randrange(4)   # no longer stored, see leg()
         return [t]
     if kind == "SWAP":
         m = rng.choice([1, 1, 3, 6])
@@ -313,45 +284,17 @@ def _make_trade(rng, c, pair, kind, contract_no, days, spot_on) -> list[dict]:
     m = rng.choice([1, 2, 3, 6])
     cp = rng.choice(["Call", "Put"])
     k = round(spot * (1 + rng.choice([-0.03, -0.02, 0.0, 0.02, 0.03])), dp)
-    t = leg(m, side, "", "SMP", f"{slash} {cp} {m}M K={k}", strike_override=k, option=cp)
+    t = leg(m, side, "", "SMP", f"{slash} {cp} {m}M K={k}", strike_override=k)
     t["trn_group"] = "OPT"
     t["dcr_opt_instrument"] = f"{slash} Vanilla {cp} {'European' if rng.random() < 0.8 else 'American'}"
-    t["comment_1"] = f"Premium {round(rng.uniform(0.4, 2.5), 2)}% of notional"
+    rng.random()   # no longer stored, see leg()
     return [t]
 
 
-def _status(rng, expiry: date) -> tuple[str, str]:
+def _status(rng, expiry: date) -> str:
     if expiry < AS_OF:
-        return "DEAD", "Maturity"
-    if rng.random() < 0.04:
-        return "MKT_OP", "Early termination"
-    return "LIVE", "New"
-
-
-def _mtm(notional1, strike, side, ccy2, pair, expiry, status, carry, spot_on, option=None):
-    """Very rough MTM in ccy2 for today and the two previous business days.
-    Options use intrinsic value against the forward (no time value) - dummy data only."""
-    d0 = AS_OF
-    d1 = d0 - timedelta(days=1 if d0.weekday() != 0 else 3)
-    d2 = d1 - timedelta(days=1 if d1.weekday() != 0 else 3)
-    out = []
-    for d in (d0, d1, d2):
-        spots = spot_on(d)
-        to_sgd_rate = round(to_sgd(1.0, ccy2, spots), 6)
-        if status != "LIVE":
-            out += [0.0, to_sgd_rate]
-            continue
-        remaining = max((expiry - d).days, 0) / 365
-        fwd = spots[pair] * (1 + carry * remaining)
-        sign = 1 if side == "BUY" else -1
-        if option == "Call":
-            payoff = max(fwd - strike, 0.0)
-        elif option == "Put":
-            payoff = max(strike - fwd, 0.0)
-        else:
-            payoff = fwd - strike
-        out += [round(sign * notional1 * payoff, 2), to_sgd_rate]
-    return tuple(out)
+        return "DEAD"
+    return "MKT_OP" if rng.random() < 0.04 else "LIVE"
 
 
 def _make_interactions(rng, clients, contacts) -> list[dict]:
@@ -405,11 +348,11 @@ def write_csvs(book: Book, out_dir: Path = CSV_DIR) -> list[Path]:
             w.writeheader()
             w.writerows(rows)
         paths.append(p)
-    p = out_dir / "trades.csv"  # only the columns the app reads, with the sales report's headers and order
+    p = out_dir / "trades.csv"
     with p.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(schema.TRADE_CSV_HEADERS)
-        w.writerows([[t[k] for k in schema.TRADE_CSV_FIELDS] for t in book.trades])
+        w.writerow(schema.TRADE_HEADERS)
+        w.writerows([[t[k] for k in schema.TRADE_FIELDS] for t in book.trades])
     paths.append(p)
     return paths
 

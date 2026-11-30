@@ -57,7 +57,6 @@ CLIENT = {
 }
 RM = "RM001"
 CONTACTS = [("PS01", "Amy", "Lim", "Group Treasurer", 1), ("PS02", "Darren", "Ng", "Finance Manager", 0)]
-DEALER = ("D102", "SARAH.CHUA")
 
 # Made-up mid levels by days before today (not market data), interpolated in between.
 SPOT_PATH = {
@@ -70,7 +69,7 @@ MARGIN_PIPS = 5
 JPY_INSTALMENT = 750_000_000
 
 # USD/SGD hedging programme: SELL USD forwards, one about every 30 days.
-# (booked, matures, tenor label, USD m, remark), in days relative to today
+# (booked, matures, tenor label, USD m, note for readers), in days relative to today
 USDSGD_FORWARDS = [
     (-297, -206, "3M", 5.0, "Monthly layered hedge"),
     (-267, -176, "3M", 4.5, "Monthly layered hedge"),      # rolled (swap A)
@@ -152,8 +151,8 @@ def build(today: date | None = None) -> Book:
     trades: list[dict] = []
     at = lambda n: today + timedelta(days=n)   # noqa: E731
 
-    def deal(pair, booked, matures, side, notional, label, remark, *, suffix="", trn_type="FXD", package="",
-             ref=None, carry=True, hhmm="10:00", quote_amount=None):
+    def deal(pair, booked, matures, side, notional, label, *, suffix="", trn_type="FXD", package="", ref=None,
+             carry=True, quote_amount=None):
         _, dp, pip = patterns._anchor(pair)
         spot = round(_spot(pair, booked), dp)
         tenor_y = max(matures - booked, 0) / 365 if carry else 0.0
@@ -163,30 +162,28 @@ def build(today: date | None = None) -> Book:
         if quote_amount:                      # the quote-currency amount is the fixed one (JPY instalments)
             notional = round(quote_amount / strike, 2)
         row = patterns.trade_row(c, contract=ref, suffix=suffix, tdate=at(booked), maturity=at(matures), pair=pair,
-                                 side=side, notional=notional, label=label, spot=spot, strike=strike, margin=margin,
-                                 live=matures >= 0, spots=spots, trn_type=trn_type, remark=remark, package=package,
-                                 comment="", sys_time=f"{hhmm}:00", dealer=DEALER)
+                                 side=side, notional=notional, label=label, strike=strike, live=matures >= 0,
+                                 spots=spots, trn_type=trn_type, package=package)
         trades.append(row)
         return row
 
     fwd_rows = []
-    for k, (booked, matures, tenor, usd_m, remark) in enumerate(USDSGD_FORWARDS):
+    for k, (booked, matures, tenor, usd_m, _note) in enumerate(USDSGD_FORWARDS):
         contract += 7 + k % 3
-        fwd_rows.append(deal("USDSGD", booked, matures, "SELL", usd_m * 1e6, f"USD/SGD Fwd {tenor}", remark,
-                             ref=contract, hhmm=f"{10 + k % 5:02d}:{(17 * k) % 60:02d}"))
+        fwd_rows.append(deal("USDSGD", booked, matures, "SELL", usd_m * 1e6, f"USD/SGD Fwd {tenor}",
+                             ref=contract))
     for idx, far, tenor in USDSGD_ROLLS:
         src = fwd_rows[idx]
         rolled_on = USDSGD_FORWARDS[idx][1]
         contract += 5
-        remark = f"Roll of {src['trn_internal']} (customer paid late)"
-        deal("USDSGD", rolled_on, rolled_on + 2, "BUY", src["notional1"], f"USD/SGD Swap {tenor} (near)", remark,
-             suffix="-N", trn_type="SWLEG", package=f"PKG{contract}", ref=contract, carry=False, hhmm="11:20")
-        deal("USDSGD", rolled_on, far, "SELL", src["notional1"], f"USD/SGD Swap {tenor} (far)", remark,
-             suffix="-F", trn_type="SWLEG", package=f"PKG{contract}", ref=contract, hhmm="11:20")
-    for k, (booked, matures, tenor, remark) in enumerate(USDJPY_FORWARDS):
+        deal("USDSGD", rolled_on, rolled_on + 2, "BUY", src["notional1"], f"USD/SGD Swap {tenor} (near)",
+             suffix="-N", trn_type="SWLEG", package=f"PKG{contract}", ref=contract, carry=False)
+        deal("USDSGD", rolled_on, far, "SELL", src["notional1"], f"USD/SGD Swap {tenor} (far)",
+             suffix="-F", trn_type="SWLEG", package=f"PKG{contract}", ref=contract)
+    for booked, matures, tenor, _note in USDJPY_FORWARDS:
         contract += 11
-        deal("USDJPY", booked, matures, "SELL", 0.0, f"USD/JPY Fwd {tenor}", remark, ref=contract,
-             hhmm=f"{14 + k:02d}:{(23 * k) % 60:02d}", quote_amount=JPY_INSTALMENT)
+        deal("USDJPY", booked, matures, "SELL", 0.0, f"USD/JPY Fwd {tenor}", ref=contract,
+             quote_amount=JPY_INSTALMENT)
     trades.sort(key=lambda r: (r["trn_date"], r["trn_internal"]))
 
     contacts = [{"contact_id": pid, "client_id": CLIENT_ID, "first_name": first, "last_name": last, "title": title,

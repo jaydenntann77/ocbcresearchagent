@@ -2,12 +2,12 @@
 
 ## Latest automated tests: 30 November 2026
 
-Run with `python -m pytest tests -q` on Windows 11 and Python 3.10.11. There are 301 tests, and none failed.
+Run with `python -m pytest tests -q` on Windows 11 and Python 3.10.11. There are 302 tests, and none failed.
 
 | Setup | Passed | Skipped | Failed |
 |---|--:|--:|--:|
-| With the research library (30 October – 28 November 2026) | 299 | 2 | 0 |
-| Fresh copy, without a research library, API key or password | 289 | 12 | 0 |
+| With the research library (30 October – 28 November 2026) | 300 | 2 | 0 |
+| Fresh copy, without a research library, API key or password | 290 | 12 | 0 |
 
 * With the library, the 2 skipped tests check a 26 October report that is no longer in its date range.
 * Without it, all 11 tests that check real reports are skipped, along with 1 access test that needs the library.

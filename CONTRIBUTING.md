@@ -86,7 +86,7 @@ two files unless your change is meant to update the published results.
    git push -u origin my-change-name
    ```
 3. On GitHub, open a **pull request** into `main`. In the description, say what you changed and why, and paste
-   the last line of the `pytest` output, e.g. `299 passed, 2 skipped`.
+   the last line of the `pytest` output, e.g. `300 passed, 2 skipped`.
 4. The maintainer reviews it. Expect questions or requested changes before it is merged.
 
 ## Where things live

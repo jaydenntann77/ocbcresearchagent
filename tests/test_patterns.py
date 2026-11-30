@@ -77,7 +77,7 @@ def test_committed_files_hold_only_relative_dates_and_no_status():
     import csv
     with (folder / "patterns_trades.csv").open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
-    assert list(rows[0]) == schema.TRADE_CSV_HEADERS
+    assert list(rows[0]) == schema.TRADE_HEADERS
     for r in rows:
         assert r["Status (LIVE/MKT_OP/DEAD)"] == ""
         for h in ("Trn.Date", "Date: Period calc. end", "Expiry Date"):
@@ -108,8 +108,6 @@ def test_load_resolves_dates_and_computes_status(today):
         for f in ("trn_date", "period_end", "expiry_date"):
             assert date.fromisoformat(t[f]).weekday() < 5, (f, t[f])          # no weekend dates
         assert isinstance(t["notional1"], float)
-        if t["status"] == "DEAD":
-            assert t["nfin_npv0"] == 0.0
     assert all(i["asked_at"] < today.isoformat() for i in b.interactions)
     # offsets do not move: on the same weekday (so the same weekend rolls) the book has the same shape
     later = patterns.load(today + timedelta(weeks=52))

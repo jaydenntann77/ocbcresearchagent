@@ -60,23 +60,20 @@ CLIENT = {
 }
 RM = "RM001"
 CONTACTS = [("PC01", "Ryan", "Goh", "CFO", 1), ("PC02", "Michelle", "Ho", "Treasury Manager", 0)]
-RATES_DEALER = ("D205", "JOEL.LIM")
-FX_DEALER = ("D102", "SARAH.CHUA")
 
-# Pay-fixed SGD SORA OIS swaps: (booked, matures, tenor, SGD m, fixed rate %, remark), days relative to today.
+# Pay-fixed SGD SORA OIS swaps: (booked, matures, tenor, SGD m, fixed rate %, note for readers), days relative to today.
 SWAPS = [
     (-1095, -366, "2Y", 60.0, 3.10, "Hedge of SORA term loan"),
     (-1087, 8, "3Y", 100.0, 2.95, "Hedge of SORA term loan"),
     (-545, 1281, "5Y", 80.0, 2.35, "Hedge of SORA term loan (upsized facility)"),
     (-363, 367, "2Y", 60.0, 1.95, "Re-fix of the 2Y swap that matured"),
 ]
-# USD/SGD forwards buying USD for equipment: (booked, matures, tenor, USD m, remark)
+# USD/SGD forwards buying USD for equipment: (booked, matures, tenor, USD m, note for readers)
 FX_FORWARDS = [
     (-152, -61, "3M", 4.0, "Equipment order: chillers"),
     (-40, 50, "3M", 6.0, "Equipment order: data hall 2 servers"),
     (-12, 78, "3M", 3.5, "Equipment order: cooling units"),
 ]
-SALES_CREDIT_BP = 2.0    # made-up running sales credit on swaps, in basis points a year
 # Logged asks: (days relative to today, HH:MM, contact, instrument, topic, question, what was sent)
 ASKS = [
     (-398, "10:12", "PC02", "SORA", "rates",
@@ -114,41 +111,18 @@ def _client() -> dict:
 
 
 def swap_row(c: dict, *, contract: int, tdate: date, maturity: date, tenor: str, notional: float, fixed: float,
-             remark: str, live: bool, hhmm: str) -> dict:
-    """One pay-fixed SGD SORA OIS swap in the export's fields (absolute dates; write_files makes them T±)."""
-    years = max((maturity - tdate).days, 0) / 365
-    credit = round(notional * SALES_CREDIT_BP / 1e4 * years, 2)
-    last_op = "New" if live else "Maturity"
-    start = tdate + timedelta(days=2)
-    row = {f: "" for f in patterns.schema.TRADE_FIELDS}
-    row.update({
-        "contract_ref": f"{contract}", "trn_internal": f"{contract}", "portfolio": "SG_IRD_SALES_CORP",
-        "trade_category": "Sales", "dealer": RATES_DEALER[1], "remark": remark,
-        "counterpart_label": c["counterpart_label"], "counterpart_name": c["counterpart_name"],
-        "cust_seg": c["cust_seg"], "cust_rm": c["cust_rm"], "trn_date": tdate.isoformat(),
-        "period_start": start.isoformat(), "period_end": maturity.isoformat(),
-        "instrument_label": f"SGD SORA OIS {tenor}", "ccy1": "SGD", "notional1": notional, "ccy2": "SGD",
-        "notional2": notional, "initial_price": None, "strike_rate": fixed, "sale_credit_ccy": "SGD",
-        "sales_fx_margin_fcy": None, "amt_sales_credit_udf_fcy": credit, "total_sale_credit_fcy": credit,
-        "nominal_ccy": "SGD", "nominal_amt_adj": notional, "notional_sgd": notional, "sales_fx_margin_sgd": None,
-        "amt_sales_credit_udf_sgd": credit, "total_sales_credit_sgd": credit, "cost_centre": "SGTM101",
+             live: bool) -> dict:
+    """One pay-fixed SGD SORA OIS swap, in the schema's fields (absolute dates; write_files makes them T±).
+    It has no mark-to-market value: that would imply a current swap rate, which the book does not have."""
+    return {
+        "package_ref": "", "trn_internal": f"{contract}", "counterpart_name": c["counterpart_name"],
+        "trn_date": tdate.isoformat(), "period_end": maturity.isoformat(),
+        "instrument_label": f"SGD SORA OIS {tenor}", "dcr_opt_instrument": "", "ccy1": "SGD", "notional1": notional,
+        "ccy2": "SGD", "notional2": notional, "strike_rate": fixed, "notional_sgd": notional,
         "strategy": "CLIENT_HEDGE", "trn_family": "IRD", "trn_group": "IRS", "trn_type": "OIS",
-        "status": "LIVE" if live else "DEAD", "ta_rm_id": c["customer_rm_code"], "expiry_date": maturity.isoformat(),
-        "trn_external": f"EXT{contract}", "buy_sell": "BUY", "spot_margin": None, "comment_1": "",
-        "sibs_cif": c["sibs_cif"], "rm_team_l1": c["rm_team_l1"], "rm_team_l2": c["rm_team_l2"],
-        "rm_team_l3": c["rm_team_l3"], "rm_team_l4": c["rm_team_l4"], "rm_team_l5": c["rm_team_l5"],
-        "customer_rm_code": c["customer_rm_code"], "amendment_status": "Not amended",
-        "contract_source_module": "IRD", "last_market_operation": last_op, "contract_last_event": "Insertion",
-        "contract_last_impact_event": last_op, "sys_date": tdate.isoformat(), "sys_time": f"{hhmm}:00",
-        "fxspot0s": 1.0, "fxspot1s": 1.0, "fxspot2s": 1.0, "pl_ccy": "SGD", "entity": "OCBC SG",
-        "entity_accounting_ccy": "SGD", "external_inter_intra": "External", "internal": "N",
-        "dealer_id": RATES_DEALER[0], "trader_credit_udf_fcy": round(credit * 0.2, 2),
-        "trader_credit_udf_sgd": round(credit * 0.2, 2), "total_client_markup_fcy": credit,
-        "total_client_markup_sgd": credit,
-    })
-    for f in patterns.NPV_FIELDS:
-        row[f] = None   # no mark-to-market: it would imply a current swap rate, which the book does not have
-    return row
+        "status": "LIVE" if live else "DEAD", "expiry_date": maturity.isoformat(), "buy_sell": "BUY",
+        "sibs_cif": c["sibs_cif"],
+    }
 
 
 def build(today: date | None = None) -> Book:
@@ -159,13 +133,12 @@ def build(today: date | None = None) -> Book:
     at = lambda n: today + timedelta(days=n)   # noqa: E731
     contract = CONTRACT_BASE
     trades: list[dict] = []
-    for k, (booked, matures, tenor, sgd_m, fixed, remark) in enumerate(SWAPS):
+    for k, (booked, matures, tenor, sgd_m, fixed, _note) in enumerate(SWAPS):
         contract += 13 + k
         trades.append(swap_row(c, contract=contract, tdate=at(booked), maturity=at(matures), tenor=tenor,
-                               notional=sgd_m * 1e6, fixed=fixed, remark=remark, live=matures >= 0,
-                               hhmm=f"{10 + k:02d}:{(19 * k) % 60:02d}"))
+                               notional=sgd_m * 1e6, fixed=fixed, live=matures >= 0))
     _, dp, pip = patterns._anchor("USDSGD")
-    for k, (booked, matures, tenor, usd_m, remark) in enumerate(FX_FORWARDS):
+    for k, (booked, matures, tenor, usd_m, _note) in enumerate(FX_FORWARDS):
         contract += 7 + k
         spot = round(showcase._spot("USDSGD", booked), dp)
         margin = showcase.MARGIN_PIPS * pip
@@ -173,9 +146,8 @@ def build(today: date | None = None) -> Book:
         strike = round(fwd + margin, dp + 1)     # the client buys USD
         trades.append(patterns.trade_row(c, contract=contract, suffix="", tdate=at(booked), maturity=at(matures),
                                          pair="USDSGD", side="BUY", notional=usd_m * 1e6,
-                                         label=f"USD/SGD Fwd {tenor}", spot=spot, strike=strike, margin=margin,
-                                         live=matures >= 0, spots=spots, remark=remark, comment="",
-                                         sys_time=f"{14 + k:02d}:{(23 * k) % 60:02d}:00", dealer=FX_DEALER))
+                                         label=f"USD/SGD Fwd {tenor}", strike=strike, live=matures >= 0,
+                                         spots=spots))
     trades.sort(key=lambda r: (r["trn_date"], r["trn_internal"]))
     contacts = [{"contact_id": pid, "client_id": CLIENT_ID, "first_name": first, "last_name": last, "title": title,
                  "email": f"{first.lower()}.{last.lower()}@crestview.example.com", "is_primary": primary}

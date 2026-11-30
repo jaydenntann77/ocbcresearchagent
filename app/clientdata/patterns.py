@@ -37,11 +37,10 @@ CLIENT_IDS = ("T01", "T02", "T03", "T04")
 INTERACTION_PREFIX = "IT-"
 # Made-up anchors (not market data) for the pairs generate.PAIRS does not have.
 EXTRA_PAIRS = {"USDINR": (88.00, 2, 0.01), "USDKRW": (1400.0, 1, 0.1)}
-TRADE_DATE_FIELDS = ("trn_date", "period_start", "period_end", "expiry_date", "sys_date", "replacement_date")
-BOOKING_DATE_FIELDS = ("trn_date", "period_start", "sys_date")       # never later than today
+TRADE_DATE_FIELDS = ("trn_date", "period_end", "expiry_date")
+BOOKING_DATE_FIELDS = ("trn_date",)       # never later than today
 MATURITY_DATE_FIELDS = ("period_end", "expiry_date")
-STATUS_FIELDS = ("status", "last_market_operation", "contract_last_impact_event")   # computed at load
-NPV_FIELDS = ("nfin_npv0", "nfin_npv0s", "nfin_npv1", "nfin_npv1s", "nfin_npv2", "nfin_npv2s")
+STATUS_FIELDS = ("status",)               # computed at load
 REAL_FIELDS = {f for _, f, t in schema.TRADE_COLUMNS if t == "REAL"}
 
 CLIENTS = [  # id, cif, name, label, aliases, seg, industry, country, profile, notes, pairs, rm
@@ -124,10 +123,6 @@ def _trade_from_file(row: dict, today: date) -> dict:
         t[f] = float(t[f]) if t[f] not in ("", None) else None
     live = bool(t["expiry_date"]) and t["expiry_date"] >= today.isoformat()
     t["status"] = "LIVE" if live else "DEAD"
-    t["last_market_operation"] = t["contract_last_impact_event"] = "New" if live else "Maturity"
-    if not live:
-        for f in NPV_FIELDS:
-            t[f] = 0.0
     return t
 
 
@@ -159,50 +154,19 @@ def _anchor(pair: str) -> tuple[float, int, float]:
 
 
 def trade_row(c: dict, *, contract: int, suffix: str, tdate: date, maturity: date, pair: str, side: str,
-              notional: float, label: str, spot: float, strike: float, margin: float, live: bool, spots: dict,
-              trn_type: str = "FXD", strategy: str = "CLIENT_HEDGE", remark: str = "", package: str = "",
-              comment: str = "PATTERN TEST CLIENT", sys_time: str = "10:00:00",
-              dealer: tuple[str, str] = ("D101", "KEVIN.ONG")) -> dict:
-    """One trade row in the export's fields for client `c` (absolute dates; write_files makes them T±)."""
-    _, dp, _ = _anchor(pair)
+              notional: float, label: str, strike: float, live: bool, spots: dict, trn_type: str = "FXD",
+              strategy: str = "CLIENT_HEDGE", package: str = "") -> dict:
+    """One FX trade row for client `c`, in the schema's fields (absolute dates; write_files makes them T±)."""
     ccy1, ccy2 = pair[:3], pair[3:]
-    status = "LIVE" if live else "DEAD"
-    credit_fcy = round(notional * margin, 2)
-    credit_sgd = round(to_sgd(credit_fcy, ccy2, spots), 2)
-    npv0 = round((1 if side == "BUY" else -1) * notional * (spot - strike), 2)
-    s0 = round(to_sgd(1.0, ccy2, spots), 6)
-    last_op = "New" if status == "LIVE" else "Maturity"
-    row = {
-        "contract_ref": f"{contract}", "package_ref": package, "trn_internal": f"{contract}{suffix}",
-        "portfolio": "SG_FX_SALES_CORP", "trade_category": "Sales", "dealer": dealer[1], "remark": remark,
-        "counterpart_label": c["counterpart_label"], "counterpart_name": c["counterpart_name"],
-        "cust_seg": c["cust_seg"], "cust_rm": c["cust_rm"], "trn_date": tdate.isoformat(),
-        "period_start": tdate.isoformat(), "period_end": maturity.isoformat(), "instrument_label": label,
+    return {
+        "package_ref": package, "trn_internal": f"{contract}{suffix}", "counterpart_name": c["counterpart_name"],
+        "trn_date": tdate.isoformat(), "period_end": maturity.isoformat(), "instrument_label": label,
         "dcr_opt_instrument": "", "ccy1": ccy1, "notional1": notional, "ccy2": ccy2,
-        "notional2": round(notional * strike, 2), "initial_price": spot, "strike_rate": strike,
-        "sale_credit_ccy": ccy2, "sales_fx_margin_fcy": round(margin, dp + 2),
-        "amt_sales_credit_udf_fcy": credit_fcy, "total_sale_credit_fcy": credit_fcy, "nominal_ccy": ccy1,
-        "nominal_amt_adj": notional, "notional_sgd": round(to_sgd(notional, ccy1, spots), 2),
-        "sales_fx_margin_sgd": round(to_sgd(margin, ccy2, spots), 6), "amt_sales_credit_udf_sgd": credit_sgd,
-        "total_sales_credit_sgd": credit_sgd,
-        "cost_centre": "SGTM" + {"LC": "101", "SME": "102", "FI": "201", "PB": "301"}[c["cust_seg"]],
-        "strategy": strategy, "trn_family": "CURR", "trn_group": "FXD", "trn_type": trn_type, "status": status,
-        "ta_rm_id": c["customer_rm_code"], "expiry_date": maturity.isoformat(),
-        "trn_external": f"EXT{contract}{suffix}", "buy_sell": side, "spot_margin": round(margin, dp + 2),
-        "comment_1": comment, "sibs_cif": c["sibs_cif"], "rm_team_l1": c["rm_team_l1"],
-        "rm_team_l2": c["rm_team_l2"], "rm_team_l3": c["rm_team_l3"], "rm_team_l4": c["rm_team_l4"],
-        "rm_team_l5": c["rm_team_l5"], "customer_rm_code": c["customer_rm_code"], "amendment_status": "Not amended",
-        "contract_na_event_action": "", "security_isin": "", "contract_source_module": "FX",
-        "last_market_operation": last_op, "contract_last_event": "Insertion", "contract_last_impact_event": last_op,
-        "sys_date": tdate.isoformat(), "sys_time": sys_time, "nfin_npv0": npv0,
-        "nfin_npv0s": round(npv0 * s0, 2), "fxspot0s": s0, "nfin_npv1": npv0, "fxspot1s": s0,
-        "nfin_npv1s": round(npv0 * s0, 2), "nfin_npv2": npv0, "fxspot2s": s0, "nfin_npv2s": round(npv0 * s0, 2),
-        "pl_ccy": ccy2, "entity": "OCBC SG", "entity_accounting_ccy": "SGD", "external_inter_intra": "External",
-        "internal": "N", "dealer_id": dealer[0], "contract_origin_ref": "", "replacement_origin_nb": "",
-        "trader_credit_udf_fcy": round(credit_fcy * 0.2, 2), "trader_credit_udf_sgd": round(credit_sgd * 0.2, 2),
-        "total_client_markup_fcy": credit_fcy, "total_client_markup_sgd": credit_sgd, "replacement_date": "",
+        "notional2": round(notional * strike, 2), "strike_rate": strike,
+        "notional_sgd": round(to_sgd(notional, ccy1, spots), 2), "strategy": strategy, "trn_family": "CURR",
+        "trn_group": "FXD", "trn_type": trn_type, "status": "LIVE" if live else "DEAD",
+        "expiry_date": maturity.isoformat(), "buy_sell": side, "sibs_cif": c["sibs_cif"],
     }
-    return row
 
 
 class _Builder:
@@ -236,8 +200,8 @@ class _Builder:
         return round(base_m * self.rng.uniform(1 - spread, 1 + spread), 1) * 1_000_000
 
     def trade(self, cid: str, tdate: date, maturity: date, pair: str, side: str, notional: float, label: str, *,
-              trn_type: str = "FXD", strategy: str = "CLIENT_HEDGE", remark: str = "", package: str = "",
-              suffix: str = "", contract: int | None = None) -> dict:
+              trn_type: str = "FXD", strategy: str = "CLIENT_HEDGE", package: str = "", suffix: str = "",
+              contract: int | None = None) -> dict:
         c = self.by_id[cid]
         if contract is None:
             self.contract[cid] += self.rng.randint(1, 9)
@@ -248,9 +212,8 @@ class _Builder:
         margin = self.rng.choice([2, 3, 5, 8]) * pip
         strike = round(spot * (1 + 0.01 * tenor_y) + (margin if side == "BUY" else -margin), dp + 1)
         row = trade_row(c, contract=contract, suffix=suffix, tdate=tdate, maturity=maturity, pair=pair,
-                        side=side, notional=notional, label=label, spot=spot, strike=strike, margin=margin,
-                        live=maturity >= self.today, spots=self.spots, trn_type=trn_type,
-                        strategy=strategy, remark=remark, package=package)
+                        side=side, notional=notional, label=label, strike=strike, live=maturity >= self.today,
+                        spots=self.spots, trn_type=trn_type, strategy=strategy, package=package)
         self.trades.append(row)
         return row
 
@@ -258,21 +221,19 @@ class _Builder:
         maturity = add_months(tdate, months)
         p = f"{pair[:3]}/{pair[3:]}"
         label = f"{p} NDF {months}M" if ndf else f"{p} Fwd {months}M"
-        if ndf:
-            kw.setdefault("remark", "Cash-settled NDF")
         return self.trade(cid, tdate, maturity, pair, side, notional, label, **kw)
 
-    def swap(self, cid, tdate, months, pair, near_side, notional, remark="") -> list[dict]:
+    def swap(self, cid, tdate, months, pair, near_side, notional) -> list[dict]:
         self.contract[cid] += self.rng.randint(1, 9)
         n = self.contract[cid]
         p = f"{pair[:3]}/{pair[3:]}"
         far_side = "SELL" if near_side == "BUY" else "BUY"
         return [self.trade(cid, tdate, generate.add_business_days(tdate, 2), pair, near_side, notional,
                            f"{p} Swap {months}M (near)", trn_type="SWLEG", package=f"PKG{n}", suffix="-N",
-                           contract=n, remark=remark),
+                           contract=n),
                 self.trade(cid, tdate, add_months(tdate, months), pair, far_side, notional,
                            f"{p} Swap {months}M (far)", trn_type="SWLEG", package=f"PKG{n}", suffix="-F",
-                           contract=n, remark=remark)]
+                           contract=n)]
 
     def ask(self, cid: str, when: date, pair: str, question: str):
         k = sum(i["client_id"] == cid for i in self.interactions) + 1
@@ -298,18 +259,17 @@ def _aurora(b: _Builder):
     monthly = []
     for d in sorted(anchors):
         tdate = min(_weekday(d + timedelta(days=b.rng.randint(-2, 2))), t - timedelta(days=1))
-        monthly.append(b.forward(cid, tdate, 3, "USDSGD", "SELL", b.size(5.0), remark="Monthly layered hedge"))
+        monthly.append(b.forward(cid, tdate, 3, "USDSGD", "SELL", b.size(5.0)))
     # one forward maturing in 5-8 days, booked on one of the monthly dates (keeps the monthly rhythm)
     # stored as T+5 or T+6: after a weekend roll at load time it is still 5-8 days away
     maturity = t + timedelta(days=b.rng.randint(5, 6))
     base = min((date.fromisoformat(r["trn_date"]) for r in monthly), key=lambda d: abs((maturity - d).days - 91))
     months = max(1, round((maturity - base).days / 30.4))
-    b.trade(cid, base, maturity, "USDSGD", "SELL", b.size(5.0), f"USD/SGD Fwd {months}M", remark="Invoice hedge")
+    b.trade(cid, base, maturity, "USDSGD", "SELL", b.size(5.0), f"USD/SGD Fwd {months}M")
     # two settled maturities rolled: swap on the maturity date, near leg settles it, far leg 3M later
     matured = [r for r in monthly if date.fromisoformat(r["expiry_date"]) <= t - timedelta(days=6)]
     for r in matured[-2:]:
-        b.swap(cid, date.fromisoformat(r["expiry_date"]), 3, "USDSGD", "BUY", r["notional1"],
-               remark=f"Roll of {r['trn_internal']}")
+        b.swap(cid, date.fromisoformat(r["expiry_date"]), 3, "USDSGD", "BUY", r["notional1"])
     # a USD/SGD ask 2-4 days before most monthly trades
     for r in b.rng.sample(monthly, 5):
         when = date.fromisoformat(r["trn_date"]) - timedelta(days=b.rng.randint(2, 4))
@@ -323,8 +283,8 @@ def _bluewater(b: _Builder):
     newest = b.ago(b.rng.randint(3, 12), jitter=0)
     for q in (3, 2, 1):
         b.forward(cid, _weekday(newest - timedelta(days=90 * q + b.rng.randint(-2, 2))), 6, "USDJPY", "SELL",
-                  b.size(12.0), remark="Equipment payment hedge")
-    b.forward(cid, newest, 6, "USDJPY", "SELL", b.size(36.0), remark="Equipment payment hedge")
+                  b.size(12.0))
+    b.forward(cid, newest, 6, "USDJPY", "SELL", b.size(36.0))
     skip = b.rng.randrange(5)
     for k, back in enumerate((80, 62, 44, 26, 8)):
         when = b.ago(back, jitter=1)
@@ -341,8 +301,7 @@ def _cendana(b: _Builder):
         b.forward(cid, b.ago(back), 3, "USDINR", "BUY", b.size(3.0), ndf=True)
     b.forward(cid, b.ago(6), 3, "USDINR", "SELL", b.size(5.0), ndf=True)
     fixing = _weekday(b.today + timedelta(days=b.rng.randint(2, 6)))
-    b.trade(cid, _weekday(fixing - timedelta(days=91)), fixing, "USDKRW", "BUY", b.size(2.0), "USD/KRW NDF 3M",
-            remark="Cash-settled NDF")
+    b.trade(cid, _weekday(fixing - timedelta(days=91)), fixing, "USDKRW", "BUY", b.size(2.0), "USD/KRW NDF 3M")
     buy = b.size(4.0)
     b.forward(cid, b.ago(60), 6, "USDKRW", "BUY", buy, ndf=True)
     b.forward(cid, b.ago(20), 4, "USDKRW", "SELL", round(buy * b.rng.uniform(0.95, 1.05) / 1e5) * 1e5, ndf=True)
@@ -397,8 +356,8 @@ def write_files(book: Book, today: date, folder: Path = PATTERN_DIR, files: dict
             t[f] = to_rel(date.fromisoformat(t[f]), today) if t[f] else ""
         for f in STATUS_FIELDS:
             t[f] = ""
-        trades.append([t[f] for f in schema.TRADE_CSV_FIELDS])
-    dump(files["trades"], schema.TRADE_CSV_HEADERS, trades)   # the columns the app reads, like dummy_data/trades.csv
+        trades.append([t[f] for f in schema.TRADE_FIELDS])
+    dump(files["trades"], schema.TRADE_HEADERS, trades)       # same columns as dummy_data/trades.csv
     inter = [r | {"asked_at": to_rel_dt(datetime.fromisoformat(r["asked_at"]), today),
                   "conversation_id": r["conversation_id"] or ""} for r in book.interactions]
     dump(files["interactions"], list(inter[0]), [list(r.values()) for r in inter])

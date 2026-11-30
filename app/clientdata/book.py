@@ -31,7 +31,7 @@ def as_of(trade: dict, today: date) -> dict:
     (the seeded export is a snapshot of 5 Nov 2026). The stored row is never changed."""
     exp = str(trade.get("expiry_date") or "")[:10]
     if (trade.get("status") or "").upper() == "LIVE" and exp and exp < today.isoformat():
-        return trade | {"status": "DEAD", "last_market_operation": "Maturity", "contract_last_impact_event": "Maturity"}
+        return trade | {"status": "DEAD"}
     return trade
 
 
