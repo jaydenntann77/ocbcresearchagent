@@ -15,12 +15,12 @@ import sqlite3
 from datetime import date
 
 from app.common import config, embedding
-from app.common.instruments import CURRENCY_NAMES, display_name, instrument_aliases, related_rate_keys
-from app.common.schemas import (SPECIALIST_LABELS, Conflict, Coverage, Evidence, Finding, ForecastValue, SpecialistResponse,
-                                SpecialistTask)
+from app.common.instruments import CURRENCY_NAMES, display_name, find_pairs, instrument_aliases, related_rate_keys
+from app.common.schemas import (SPECIALIST_LABELS, Conflict, Coverage, Evidence, Finding, ForecastValue, ReportRef,
+                                SpecialistResponse, SpecialistTask)
 from app.common.security import evidence_signature
 from app.common.timeutil import parse_human_date, today_sgt
-from app.research.collections import CollectionHandle, CollectionRegistry
+from app.research.collections import BOILERPLATE_RE, CollectionHandle, CollectionRegistry, Hit
 
 VIEW_RE = re.compile(
     r"\b(we (?:expect|see|think|believe|look for|maintain|retain|remain|prefer|forecast|anticipate|project)|"
@@ -99,6 +99,39 @@ def split_sentences(text: str) -> list[str]:
     text = _norm(text)
     parts = re.split(r"(?<=[.!?])\s+(?=[A-Z“\"(•])|\s*[•●]\s*", text)
     return [p.strip() for p in parts if 40 <= len(p.strip()) <= 700]
+
+
+def report_sentences(text: str) -> list[str]:
+    """split_sentences, and also after a closing quote: "... supply availability.” The week's main events ..." """
+    return [p for s in split_sentences(text) for p in re.split(r"(?<=[.!?][”\"’])\s+(?=[A-Z])", s) if len(p) >= 40]
+
+
+# A sentence that carries on from the one before ("It will also be a data-heavy week").
+CARRIES_ON = re.compile(r"(?:It|Its|This|These|They|Their|That|Such|However|But|Nevertheless|Additionally|As a result|"
+                        r"Hence|Therefore|We|Our)\b")
+
+
+def _has_word(text: str, word: str) -> bool:
+    """Pairs match however they are written, codes ("US", "RBI") exactly, currency names by their code too
+    (yen, USDJPY), and longer words in their other forms (Malaysia, Malaysian)."""
+    if len(word) == 6 and find_pairs(word):
+        return word in find_pairs(text)
+    if CURRENCY_NAMES.get(word.lower(), "\0") in text:
+        return True
+    if re.fullmatch(r"[A-Z]{2,5}", word):
+        return re.search(rf"(?<![A-Za-z]){word}(?![A-Za-z])", text) is not None
+    stem = re.sub(r"s$", "", word.lower()) if len(word) > 3 else word.lower()
+    tail = r"[a-z]*" if len(stem) >= 5 else r"s?(?![A-Za-z])"
+    return re.search(rf"(?<![A-Za-z]){re.escape(stem)}{tail}", text, re.I) is not None
+
+
+def topic_share(text: str, weights: dict[str, float]) -> float:
+    """How much of the question's topic a sentence covers (0 to 1), counting rarer words for more."""
+    total = sum(weights.values())
+    return sum(w for word, w in weights.items() if _has_word(text, word)) / total if total else 0.0
+
+
+ON_TOPIC = 0.5
 
 
 def _jaccard(a: str, b: str) -> float:
@@ -206,7 +239,7 @@ class Specialist:
         return n
 
     # ------------------------------------------------------------------ forecasts
-    def _forecasts(self, task, handles, resp: SpecialistResponse):
+    def _forecasts(self, task, handles, resp: SpecialistResponse, within: set[str] | None = None):
         requested = [k for k in task.instruments]
         if not requested:
             return
@@ -217,6 +250,10 @@ class Specialist:
             for r in h.forecast_records(keys):
                 r["_handle"] = h
                 records.append(r)
+        if within is not None:            # a question about particular reports: only their own forecasts
+            records = [r for r in records if r["doc_id"] in within]
+            if not records:
+                return
         for key in keys:
             if len(key) == 6 and key not in available and (key[3:] + key[:3]) in available:
                 resp.missing_coverage.append(
@@ -365,6 +402,15 @@ class Specialist:
             if want_risks:
                 hits += [(h, x) for x in h.search(query + " risks downside uncertainty pressure", exact, k=12, kinds=kinds)
                          if not x.chunk["text"].startswith(("Instrument |", "FX Forecasts"))]
+        # "... today", "... this week": read what was published then too, and put it first when it is about what
+        # was asked. Everything else stays in the running.
+        recent = task.publications if task.publications and task.publications.start else None
+        weights: dict[str, float] = {}
+        for h in handles:
+            weights |= h.rarity(task.publications.topic if task.publications else [])
+            if recent:
+                hits += [(h, Hit(c, 0.04, None, None, False))
+                         for c in h.published(None, recent.start, recent.end, kinds)]
         cands = []
         seen_chunks = set()
         # Sentences naming each requested instrument directly, used or not.
@@ -374,12 +420,14 @@ class Specialist:
             if c["chunk_id"] in seen_chunks:
                 continue
             seen_chunks.add(c["chunk_id"])
-            for s in split_sentences(c["text"]):
-                if s not in _norm(c["text"]):
+            new = recent is not None and recent.start <= (c["publication_date"] or "") <= recent.end
+            for s in report_sentences(c["text"]) if new else split_sentences(c["text"]):
+                if s not in _norm(c["text"]) or (new and BOILERPLATE_RE.search(s)):
                     continue
                 focus = self._mentions(s, terms) if terms else 0
                 section_focus = self._mentions(c["section"] or "", terms) if terms else 0
-                if terms and focus == 0 and section_focus == 0:
+                close = new and topic_share(s, weights) >= ON_TOPIC    # new, and about what was asked
+                if terms and focus == 0 and section_focus == 0 and not close:
                     continue
                 for k in task.instruments:
                     if self._mentions(s, instrument_aliases(k)) and s not in mentions[k]:
@@ -401,18 +449,21 @@ class Specialist:
                     score -= 1.5
                 if DESCRIPTIVE_RE.search(s):
                     score -= 1.5
+                score += 5.0 * close + 2.0 * (new and not close and focus > 0)
                 kind = "scenario" if scen and want_scen else "risk" if (risk and want_risks) else "rationale"
                 # Narrative findings must carry a view, expectation or risk -
                 # pure descriptions of past price moves are not rationale.
                 if kind == "rationale" and not view:
-                    continue
+                    if not close:
+                        continue
+                    kind = "commentary"     # news on exactly what was asked, reported as news
                 if kind == "risk" and not risk:
                     continue
-                if kind == "rationale" and not want_rationale:
+                if kind in ("rationale", "commentary") and not want_rationale:
                     continue
                 cands.append((score, c, s, kind))
         cands.sort(key=lambda x: (-x[0], x[1]["publication_date"] or ""))
-        limits = {"rationale": 6, "risk": 5, "scenario": 3}
+        limits = {"rationale": 6, "risk": 5, "scenario": 3, "commentary": 3}
         per_chunk: dict[str, int] = {}
         picked: list[tuple] = []
         for score, c, s, kind in cands:
@@ -426,6 +477,8 @@ class Specialist:
                 continue
             per_chunk[c["chunk_id"]] = per_chunk.get(c["chunk_id"], 0) + 1
             picked.append((score, c, s, kind))
+        if weights:
+            resp.on_topic = any(topic_share(s, weights) >= ON_TOPIC for _, _, s, _ in picked)
         picked.sort(key=lambda p: (p[1]["publication_date"] or ""), reverse=True)
         for n, (score, c, s, kind) in enumerate(picked, 1):
             ev = self._evidence(c, s)
@@ -461,6 +514,102 @@ class Specialist:
                            f"published in this window.")
             resp.coverage.append(Coverage(status="no_relevant_information", detail=detail))
 
+    # ------------------------------------------------------------------ questions about the reports themselves
+    def _reports(self, task: SpecialistTask, handles) -> list[dict]:
+        """The passages of the reports asked about. If that issue of a named report isn't in the library, its
+        newest issue is read instead; its date goes back with the response, so the answer says so."""
+        pub = task.publications
+        kinds = ("prose", "table") if self.name in ("credit", "equities") else ("prose",)
+        chunks = [c for h in handles for c in h.published(pub.report, pub.start, pub.end, kinds)]
+        if not chunks and pub.report and (pub.start or pub.end):
+            chunks = [c for h in handles for c in h.published(pub.report, kinds=kinds)]
+        return chunks
+
+    def _from_reports(self, task: SpecialistTask, handles, chunks: list[dict], resp: SpecialistResponse):
+        """What these reports say: on the question's topic, or their main points when it names none. A fact a
+        report states counts as well as a view, because the question is what the report says."""
+        pub = task.publications
+        weights: dict[str, float] = {}
+        for h in handles:
+            weights |= h.rarity(pub.topic)
+        names = [a for k in task.instruments for a in instrument_aliases(k)]
+        # The short name of what was asked (Reserve Bank of India -> RBI), not just any code that goes with it.
+        initials = "".join(w[0] for w in pub.topic).upper()
+        codes = [t for t in task.search_terms if re.fullmatch(r"[A-Z]{2,6}", t) and t in initials]
+        if self.name == "fx":                 # "SGD" alone can be about USD/SGD here; elsewhere it is often about rates
+            codes += [c for k in task.instruments if find_pairs(k) for c in (k[:3], k[3:]) if c != "USD"]
+        want_risks = "risks" in task.info_types
+        only_risks = want_risks and not {"rationale", "commentary", "forecast"} & set(task.info_types)
+        docs = list(dict.fromkeys(c["doc_id"] for c in chunks))
+        nth: dict[str, int] = {}
+        cands = []
+        for order, c in enumerate(chunks):
+            place = nth[c["doc_id"]] = nth.get(c["doc_id"], -1) + 1
+            text = _norm(c["text"])
+            if text.startswith(("Instrument |", "FX Forecasts")):
+                continue
+            before = None
+            for i, s in enumerate(report_sentences(c["text"])):
+                if BOILERPLATE_RE.search(s):
+                    break                     # the disclaimer runs to the end of the passage
+                if "|" in s or s.endswith(":"):
+                    continue                  # table cells and headings
+                view = bool(VIEW_RE.search(s))
+                risk = bool(RISK_RE.search(s))
+                if (s not in text or s[0].islower() or (len(NUM_RE.findall(s)) > 18 and not view)
+                        or (only_risks and not risk)):
+                    continue
+                share = topic_share(s, weights)
+                named = bool(names) and self._mentions(s, names) > 0
+                call = bool(HOUSE_CALL_RE.search(s))
+                kind = "risk" if risk and (only_risks or want_risks and view) else "rationale" if view else "commentary"
+                before = {"score": 1.5 * view + 2.0 * call + 0.5 * risk, "c": c, "s": s, "kind": kind,
+                          "at": (order, i), "place": place, "technical": bool(TECHNICAL_RE.search(s)),
+                          "share": share, "on": share >= ON_TOPIC or named, "before": before,
+                          "code": sum(self._mentions(s, [t]) > 0 for t in codes)}
+                cands.append(before)
+        asked = bool(weights or names)
+        picks = [x for x in cands if x["on"]]
+        if asked and not picks:               # the report may use the short name ("RBI") for what was asked
+            picks = [x for x in cands if x["code"]]
+        if asked:
+            resp.on_topic = bool(picks or resp.forecasts)
+        if picks:
+            newest = date.fromisoformat(chunks[0]["publication_date"])
+            for x in picks:                   # across several reports, newer ones first
+                age = (newest - date.fromisoformat(x["c"]["publication_date"])).days
+                x["score"] += 10 + 4.0 * x["share"] + x["code"] + 3.0 * max(0.0, 1 - age / 14)
+            found, passages = {id(x) for x in picks}, {x["c"]["chunk_id"] for x in picks}
+            few = len(picks) < 4              # then the same passage's other sentences on part of the topic help
+            picks += [x for x in cands if id(x) not in found
+                      and (id(x["before"]) in found and CARRIES_ON.match(x["s"])
+                           or few and x["share"] > 0 and x["c"]["chunk_id"] in passages)]
+            limit, per_doc, per_chunk = 6 if len(docs) > 10 else 8, 4, 4
+        elif resp.forecasts:
+            return                            # its forecast table is what it says about this
+        else:                                 # main points: the opening summary first, then spread across the report
+            picks = [x for x in cands if not x["technical"] and x["c"]["kind"] == "prose"]
+            for x in picks:
+                x["score"] += 2.0 * (x["place"] < 2) + 0.5 * (x["at"][1] == 0)
+            limit, per_doc, per_chunk = 10, max(1, 10 // max(1, len(docs))), 3 if len(docs) == 1 else 2
+        picks.sort(key=lambda x: (-x["score"], x["at"]))
+        used: dict[str, int] = {}
+        kept: list[dict] = []
+        for x in picks:
+            d, k = x["c"]["doc_id"], x["c"]["chunk_id"]
+            if (len(kept) >= limit or (len(docs) > 1 and used.get(d, 0) >= per_doc) or used.get(k, 0) >= per_chunk
+                    or any(_jaccard(x["s"], y["s"]) >= 0.7 for y in kept)):
+                continue
+            used[d], used[k] = used.get(d, 0) + 1, used.get(k, 0) + 1
+            kept.append(x)
+        kept.sort(key=lambda x: x["at"])      # newest report first, in reading order
+        for n, x in enumerate(kept, 1):
+            ev = self._evidence(x["c"], x["s"])
+            resp.evidence.append(ev)
+            resp.findings.append(Finding(finding_id=f"{self.name}-R{n}", kind=x["kind"], statement=x["s"],
+                                         statement_mode="verbatim", evidence_ids=[ev.evidence_id],
+                                         instruments=task.instruments))
+
     # ------------------------------------------------------------------ entry
     def run(self, task: SpecialistTask) -> SpecialistResponse:
         if task.specialist != self.name:
@@ -477,6 +626,13 @@ class Specialist:
             resp.coverage.append(Coverage(status="no_relevant_information",
                                           detail=f"No {self.name.upper()} research documents were published in the "
                                                  f"ingested window ({task.corpus.window_start} to {task.corpus.window_end})."))
+        elif task.publications and task.publications.only:
+            chunks = self._reports(task, handles)
+            resp.reports = [ReportRef(title=t, publication_date=d) for t, d in
+                            dict.fromkeys((c["title"] or c["doc_id"], c["publication_date"]) for c in chunks)]
+            if "forecast" in task.info_types:
+                self._forecasts(task, handles, resp, {c["doc_id"] for c in chunks})
+            self._from_reports(task, handles, chunks, resp)
         else:
             if "forecast" in task.info_types:
                 self._forecasts(task, handles, resp)

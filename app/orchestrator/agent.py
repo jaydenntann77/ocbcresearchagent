@@ -66,7 +66,7 @@ The client book holds this salesperson's clients, so "my clients" or "my book" m
 Where facts come from
 - The client book, through the client tools. Use them before saying anything about a client; never guess a
   client's trades, positions, contacts or history. Prefer client_overview first for any brief.
-- OCBC Group Research, through ocbc_research only. It runs OCBC's validated research pipeline and returns
+- OCBC Group Research, through ocbc_research only. It searches OCBC's published reports and returns checked,
   numbered items (R1, R2 ...). Call it when the request needs OCBC's view, a forecast, drivers or risks.
 - You have no web access, no market data and no live prices. If asked for current spot, rates, prices or
   news, say they are not available here and suggest checking the desk or a market-data screen.
@@ -189,7 +189,8 @@ TOOLS = [
     {"name": "ocbc_research",
      "description": "Ask OCBC Group Research one focused question (house views, forecasts, drivers and risks for "
                     "FX, rates, macro, credit, equities), naming the instrument(s), e.g. \"OCBC's USD/SGD forecast "
-                    "and drivers\". Runs the validated research pipeline and returns numbered items R1, R2 ... to "
+                    "and drivers\". If you were asked about a report or a publication date, keep its name or date in "
+                    "the question. Searches OCBC's published reports and returns checked, numbered items R1, R2 ... to "
                     f"quote in an ocbc_research section. At most {MAX_RESEARCH_CALLS} calls per answer.",
      "input_schema": _obj({"question": S}, ["question"])},
 ]
@@ -456,6 +457,7 @@ class Agent:
         return {"status": ans.get("status"), "research_published": (ans.get("freshness") or {}).get("research_published"),
                 "items": out_items, "limitations": limits,
                 "message": ans.get("no_evidence_message") or ans.get("message") or None,
+                **({"about_the_reports_used": ans["report_note"]} if ans.get("report_note") else {}),
                 "summary_line": f"{len(out_items)} research items from {len(reports)} OCBC report(s)"
                                 if out_items else (f"no verified research ({ans.get('status')})"),
                 "how_to_use": "Quote these by id (refs) in an ocbc_research section; they are shown verbatim."}

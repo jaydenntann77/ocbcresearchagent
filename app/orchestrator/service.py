@@ -40,7 +40,7 @@ from app.common.schemas import SPECIALIST_LABELS  # noqa: E402
 from app.common.security import require_token  # noqa: E402
 from app.common.timeutil import fmt_dt, fmt_range, now_sgt  # noqa: E402
 from app.orchestrator import (agent, client_memory, composer, conversations, guardrails, llm,  # noqa: E402
-                              model_switch, planner, router, trade_note)
+                              model_switch, planner, publications, router, trade_note)
 from app.orchestrator.clients import ClientDataClient, ResearchClient, ServiceError, ValidatorClient  # noqa: E402
 
 app = FastAPI(title="Conversation API", docs_url=None, redoc_url=None, openapi_url=None)
@@ -76,7 +76,9 @@ def corpus_meta() -> dict:
     pubs = sorted({d for s in cov.get("specialists", {}).values() for d in s.get("publication_dates", [])})
     return {"window": w, "refreshed_label": refreshed,
             "published_label": fmt_range(date.fromisoformat(pubs[0]), date.fromisoformat(pubs[-1])) if pubs else None,
-            "specialists": {k: v["documents"] for k, v in cov.get("specialists", {}).items()}}
+            "specialists": {k: v["documents"] for k, v in cov.get("specialists", {}).items()},
+            "published": {k: {"days": v.get("publication_dates", []), "reports": v.get("reports", {})}
+                          for k, v in cov.get("specialists", {}).items()}}
 
 
 def _simple(question: str, status: str, message: str, notices=None, corpus=None) -> dict:
@@ -113,22 +115,7 @@ def answer_question(question: str, state: dict, emit) -> tuple[dict, dict]:
         return _simple(question, "error", "The research library is still being set up. Please try again later.",
                        notices, corpus), state
     emit("Understanding the question")
-    terms = llm.search_terms(q)
-    plan = planner.plan_request(q, state.get("last_plan"), (w["start"], w["end"]), bool(w.get("expanded")))
-    if not plan.specialists and terms:
-        # Plain-English questions ("what is the Singapore central bank doing?") name no
-        # instrument; plan again with the research's own terms added.
-        plan = planner.plan_request(f"{q} ({', '.join(terms)})", state.get("last_plan"), (w["start"], w["end"]),
-                                    bool(w.get("expanded")))
-        plan.question = q
-    if not plan.specialists:
-        msg = ("I couldn't identify an instrument, market or sector to research in that request. "
-               "Try naming a currency pair, rate, country, issuer or sector.")
-        if checks["web"] or checks["advice"]:
-            msg = "No research question remained after removing the parts this assistant cannot do. " + msg
-        return _simple(question, "clarify", msg, notices, corpus), state
-    tasks = planner.build_tasks(plan, (w["start"], w["end"]), bool(w.get("expanded")), search_terms=terms)
-    responses = []
+    win, expanded = (w["start"], w["end"]), bool(w.get("expanded"))
 
     def run(task):
         emit(f"Reviewing {SPECIALIST_LABELS[task.specialist]} research")
@@ -139,8 +126,76 @@ def answer_question(question: str, state: dict, emit) -> tuple[dict, dict]:
             return SpecialistResponse(task_id=task.task_id, specialist=task.specialist, status="error",
                                       limitations=[f"Specialist service error: {exc}"])
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        responses = list(pool.map(run, tasks))
+    def run_all(plan, terms):
+        tasks = planner.build_tasks(plan, win, expanded, search_terms=terms)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            return list(pool.map(run, tasks))
+
+    def read_reports(asked, terms):
+        """A question about the reports themselves ("today's Daily Treasury Outlook", "what did OCBC publish on
+        27 November?"): only those reports are read."""
+        plan, general = planner.plan_reports(q, asked, corpus["published"], win, expanded)
+        used, note, elsewhere = publications.settle(asked, run_all(plan, terms), general is not None,
+                                                    corpus["published"])
+        return (general if elsewhere else plan), used, note, elsewhere
+
+    def finish(plan, responses, terms, note=None, guide=None):
+        return _finish(question, plan, responses, notices, corpus, state, terms, note, guide, emit)
+
+    asked = publications.find(q, previous=state.get("last_plan"))
+    note = None
+    words: list[str] = []                 # the question's own words, looked up when it names no instrument
+    if asked and asked.only:
+        asked = publications.newest_issue(asked, corpus["published"])
+        terms = llm.search_terms(asked.topic) if asked.words else []
+        plan, responses, note, elsewhere = read_reports(asked, terms)
+        if responses:
+            return finish(plan, responses, terms, note, publications.GUIDE)
+        if not elsewhere:
+            return _simple(question, "no_evidence", note, notices, corpus) | {"report_note": note}, state
+        # Those reports don't cover it: answer from all the research, and say so.
+        words = [] if plan.instruments else asked.words
+    else:
+        plan = planner.plan_request(q, state.get("last_plan"), win, expanded)
+        if not plan.instruments and not plan.inherited:
+            words = asked.words if asked else publications.content_words(q)
+        if asked and words and not plan.specialists and publications.ASKS_VIEW.search(q):
+            # "What is OCBC watching this week?" names no market: look in what was published then.
+            found, responses, missing, _ = read_reports(publications.replace(asked, only=True), [])
+            if responses and not missing:
+                return finish(found, responses, [], guide=publications.GUIDE)
+        terms = llm.search_terms(q)
+        if not plan.specialists and terms:
+            # Plain-English questions ("what is the Singapore central bank doing?") name no
+            # instrument; plan again with the research's own terms added.
+            plan = planner.plan_request(f"{q} ({', '.join(terms)})", state.get("last_plan"), win, expanded)
+            plan.question = q
+        if asked or words:                # "... today", "... this week": prefer what was published then
+            plan.publications = (asked or publications.Asked(False, q, words)).wire().model_dump()
+
+    def look_up(desks):
+        """The question's own words, in everything published, newest first."""
+        look = publications.replace(plan, specialists=desks, instruments=[],
+                                    publications=publications.anywhere(words, win))
+        return run_all(look, terms)
+
+    if not plan.specialists and words and publications.ASKS_VIEW.search(q):
+        # No desk stands out ("what does OCBC say about the Spanish election?"): look the words up anyway.
+        responses = publications.add_found([], look_up(["macro"]), words, terms)
+        if responses:
+            plan.specialists, plan.lead = ["macro"], "macro"
+            return finish(plan, responses, terms, note, publications.GUIDE_ELSEWHERE if note else None)
+    if not plan.specialists:
+        msg = ("I couldn't identify an instrument, market or sector to research in that request. "
+               "Try naming a currency pair, rate, country, issuer or sector.")
+        if checks["web"] or checks["advice"]:
+            msg = "No research question remained after removing the parts this assistant cannot do. " + msg
+        return _simple(question, "clarify", msg, notices, corpus), state
+    responses = run_all(plan, terms)
+    if words:
+        # No instrument named ("France's rating", "OPEC+"): also look up the question's own words, with the lead
+        # desk and Macro, which holds the daily and weekly round-ups.
+        responses = publications.add_found(responses, look_up(list(dict.fromkeys([plan.lead, "macro"]))), words, terms)
     # Follow-up round: request more work when the evidence is incomplete.
     consulted = {r.specialist for r in responses}
     lead = next((r for r in responses if r.specialist == plan.lead), None)
@@ -148,10 +203,18 @@ def answer_question(question: str, state: dict, emit) -> tuple[dict, dict]:
         rationale = [f for f in lead.findings if f.kind == "rationale"]
         if len(rationale) < 2 or lead.status in ("no_evidence", "error"):
             gaps = [f"FX research returned {len(rationale)} rationale passage(s) for {', '.join(plan.instruments)}"]
-            extra = planner.build_tasks(plan, (w["start"], w["end"]), bool(w.get("expanded")), ["macro"],
+            extra = planner.build_tasks(plan, win, expanded, ["macro"],
                                         known_gaps=gaps, follow_up_of=lead.task_id, search_terms=terms)
             emit("Looking at macro research too")
             responses += [run(t) for t in extra]
+    return finish(plan, responses, terms, note, publications.GUIDE_ELSEWHERE if note else None)
+
+
+def _finish(question: str, plan, responses: list, notices: list[dict], corpus: dict, state: dict, terms: list[str],
+            note: str | None, guide: str | None, emit) -> tuple[dict, dict]:
+    """Write the answer, check it against the reports and keep what the next question needs."""
+    if note:
+        notices.append({"kind": "info", "text": note})
     use_model = llm.status()["available"]
     if use_model and not conversations.take_model_call(config.MODEL_DAILY_CAP):
         use_model = False
@@ -159,7 +222,8 @@ def answer_question(question: str, state: dict, emit) -> tuple[dict, dict]:
                                                 "quotes the OCBC reports directly. Summaries are back tomorrow."})
     emit("Checking every figure against the reports")
     try:
-        answer = composer.compose(question, plan, responses, validator, notices, corpus, use_model=use_model)
+        answer = composer.compose(question, plan, responses, validator, notices, corpus, use_model=use_model,
+                                  **({"guide": guide} if guide else {}))
     except ServiceError as exc:
         return _simple(question, "error", "The answer couldn't be checked against the reports just now, so it isn't "
                                           "shown. Please try again in a moment.", notices, corpus), state
@@ -167,6 +231,8 @@ def answer_question(question: str, state: dict, emit) -> tuple[dict, dict]:
                       SPECIALIST_LABELS.get(plan.lead or "", None), "instruments": plan.instruments,
                       "horizon": plan.horizon, "info_types": plan.info_types, "inherited_context": plan.inherited,
                       "search_terms": terms}
+    if note:
+        answer["report_note"] = note
     entry = client_memory.propose(question, state.get("last_client"))
     new_state = {**state, "last_plan": plan.to_state()}
     if entry:
@@ -512,7 +578,7 @@ def meta():
            "now": now_sgt().isoformat(),
            "now_label": fmt_dt(now_sgt()), "public_mode": config.PUBLIC_MODE}
     try:
-        out["corpus"] = corpus_meta()
+        out["corpus"] = {k: v for k, v in corpus_meta().items() if k != "published"}
     except ServiceError as exc:
         out["corpus"] = None
         out["corpus_error"] = str(exc)

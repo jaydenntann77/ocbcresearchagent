@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import re
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.common.instruments import COMMODITY_KEYS, find_benchmarks, find_countries, find_currencies, find_pairs
 from app.common.schemas import CorpusConstraints, SpecialistTask
 from app.common.timeutil import today_sgt
+from app.orchestrator import publications
 
 # "SGD rates", "USD swap rates", "SGD OIS": a currency's interest rates (not its exchange rate).
 CCY_RATES = (r"(?:sgd|usd|eur|jpy|gbp|aud|nzd|hkd|cny|cnh|myr|thb|idr|krw|inr|singapore|us|euro|japan\w*|uk)"
@@ -69,6 +70,7 @@ class Plan:
     info_types: list[str]
     inherited: bool = False
     notes: list[str] = field(default_factory=list)
+    publications: dict | None = None     # which reports the question is about (app.orchestrator.publications)
 
     def to_state(self) -> dict:
         return self.__dict__.copy()
@@ -199,6 +201,33 @@ def plan_request(question: str, previous: dict | None, window: tuple[str, str], 
                 info_types=list(dict.fromkeys(info)), inherited=inherited)
 
 
+def plan_reports(question: str, asked: publications.Asked, published: dict, window: tuple[str, str],
+                 expanded: bool = False) -> tuple[Plan, Plan | None]:
+    """Plan a question about OCBC's reports themselves. The report's name and date don't decide the topic
+    ("Daily Treasury Outlook" is not a question about Treasury yields), so the rest of the question does.
+    Returns the plan and, when the rest names a topic the desks cover, the plan for that topic alone."""
+    plan = plan_request(asked.topic, None, window, expanded)
+    named = bool(plan.instruments or plan.currencies or plan.countries or plan.issuers)
+    # A named report answers a general question itself; only a named market or country is worth looking for elsewhere.
+    topical = named or bool(plan.specialists) and not asked.report and not BROAD_RE.search(asked.topic)
+    topical = topical and bool(plan.specialists)
+    general = replace(plan) if topical else None
+    if asked.desk:
+        # The desk that holds the report in full; forecasts of other desks' instruments stay with those desks.
+        desks = [asked.desk] + (plan.specialists if plan.instruments else [])
+    elif topical:
+        holding = publications.desks(asked, published)
+        # Macro also holds the daily and weekly round-ups, which cover every desk's news.
+        desks = [d for d in plan.specialists + (["macro"] if asked.words else []) if d in holding]
+    else:
+        desks = publications.desks(asked, published, whole=True)
+    desks = list(dict.fromkeys(desks or plan.specialists or ["macro"]))[:3]
+    if plan.instruments and "forecast" not in plan.info_types:
+        plan.info_types = ["forecast"] + plan.info_types   # a report's forecast for it is part of what it says
+    return replace(plan, question=question, specialists=desks, lead=desks[0],
+                   publications=asked.wire().model_dump()), general
+
+
 def objective_for(spec: str, plan: Plan) -> str:
     what = ", ".join(plan.instruments or plan.currencies or plan.countries or plan.issuers) or {
         "credit": "credit markets and issuers", "equities": "equity markets", "macro": "the economic outlook",
@@ -238,5 +267,6 @@ def build_tasks(plan: Plan, window: tuple[str, str], expanded: bool, specialists
             horizon_years=plan.horizon_years,
             info_types=[i for i in plan.info_types if i != "forecast" or instruments] or ["rationale"],
             corpus=CorpusConstraints(window_start=window[0], window_end=window[1], expanded_range=expanded),
-            known_gaps=known_gaps or [], follow_up_of=follow_up_of, search_terms=search_terms or []))
+            known_gaps=known_gaps or [], follow_up_of=follow_up_of, search_terms=search_terms or [],
+            publications=plan.publications))
     return tasks

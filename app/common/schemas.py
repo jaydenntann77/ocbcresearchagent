@@ -27,6 +27,20 @@ class CorpusConstraints(Strict):
     expanded_range: bool = False  # True only when an administrator explicitly widened the window
 
 
+class Publications(Strict):
+    """Which reports a question is about (read from its wording by app.orchestrator.publications)."""
+    only: bool                           # True: use these reports alone; False: prefer them, leave nothing out
+    report: str | None = None            # a report by name, e.g. "FX Weekly"
+    start: str | None = None             # publication dates, ISO, inclusive; none = the newest issue
+    end: str | None = None
+    topic: list[str] = []                # words to look for in them; none = their main points
+
+
+class ReportRef(Strict):
+    title: str
+    publication_date: str | None
+
+
 class SpecialistTask(Strict):
     task_id: str
     specialist: SpecialistName
@@ -48,6 +62,7 @@ class SpecialistTask(Strict):
     known_gaps: list[str] = []
     follow_up_of: str | None = None
     search_terms: list[str] = []         # the research's own wording for the question (query rewrite)
+    publications: Publications | None = None
 
 
 # ---------------------------------------------------------------- evidence
@@ -123,6 +138,8 @@ class SpecialistResponse(Strict):
     missing_coverage: list[str] = []
     limitations: list[str] = []
     documents_considered: int = 0
+    reports: list[ReportRef] = []         # for a question about particular reports: the ones that were read
+    on_topic: bool | None = None          # ... and whether they cover its topic (None: no topic given)
     mode: Literal["extractive", "model_assisted"] = "extractive"
 
 

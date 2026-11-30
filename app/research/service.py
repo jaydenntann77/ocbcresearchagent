@@ -57,11 +57,17 @@ def run_task(task: SpecialistTask) -> SpecialistResponse:
 def coverage():
     """Corpus-level metadata (counts and dates only) for freshness banners."""
     out = {}
+    home: dict[str, tuple[int, str, str]] = {}   # report -> the desk that holds most of it, and its date
     for name in SPECIALISTS:
         handles = registry.grant(name)
         docs = [d for h in handles for d in h.documents()]
-        out[name] = {"documents": len({d["doc_id"] for d in docs}),
+        for h in handles:
+            for doc, day, n in h.passage_counts():
+                home[doc] = max(home.get(doc, (0, "", "")), (n, name, day))
+        out[name] = {"documents": len({d["doc_id"] for d in docs}), "reports": {},
                      "publication_dates": sorted({d["publication_date"] for d in docs if d["publication_date"]})}
+    for _, name, day in home.values():
+        out[name]["reports"][day] = out[name]["reports"].get(day, 0) + 1
     state = status.corpus_state()
     return {"window": state.get("active_window") or {"start": registry.pointer.get("window_start"),
                                                      "end": registry.pointer.get("window_end")},

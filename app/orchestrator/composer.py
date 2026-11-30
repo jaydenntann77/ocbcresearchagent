@@ -166,7 +166,7 @@ def build_draft(question: str, responses: list[SpecialistResponse]):
 
 
 def compose(question: str, plan, responses: list[SpecialistResponse], validator, notices: list[dict],
-            corpus: dict, use_model: bool = True) -> dict:
+            corpus: dict, use_model: bool = True, guide: str | None = None) -> dict:
     draft, bundle, origin = build_draft(question, responses)
     model_note = None
     model_removed = []
@@ -175,7 +175,8 @@ def compose(question: str, plan, responses: list[SpecialistResponse], validator,
         try:
             sentences = llm.synthesize(
                 question, [f.model_dump() for r in responses for f in r.findings],
-                [e.model_dump() for e in bundle.evidence], [r.model_dump() for r in draft.table_rows])
+                [e.model_dump() for e in bundle.evidence], [r.model_dump() for r in draft.table_rows],
+                **({"guide": guide} if guide else {}))
             model_claims = [Claim(claim_id=f"M{i + 1}", section=s["section"], text=s["text"],
                                   evidence_ids=s["evidence_ids"], mode="summary", part=s.get("part"))
                             for i, s in enumerate(sentences)]

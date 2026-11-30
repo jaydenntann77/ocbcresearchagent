@@ -161,6 +161,26 @@ and implication sentences need 35% word overlap with their cited excerpts, not 6
 research language for clients. Their numbers, pair direction and recommendation wording are checked as strictly as
 everything else.
 
+## Questions about reports, dates and topics
+
+A search by market or view can miss a question about a report, a publication date or a news topic. These rules
+cover those questions. They are general rules in `app/orchestrator/publications.py`, with no stored answers.
+
+| Question | What happens |
+|---|---|
+| About the reports: "today's Daily Treasury Outlook", "the latest FX Weekly", "what did OCBC publish on Friday?" | Only those reports are used. Facts count as well as views, because the question is what the report says. |
+| About a market, saying when: "what does OCBC expect from the RBI this week?" | Reports published then are preferred, and the rest of the research is still searched. If the question names no market and those reports cover it, only those reports are used. |
+| Names no instrument: "France's rating", "nonfarm payrolls", "OPEC+" | The question's own words are also looked up, newest reports first. Rarer words and names count for more. Desks whose passages never cover the topic give way to what is found, but their forecasts stay. |
+| Anything else, including "next week", "next year", event dates and a plain "latest" | Searched by market and view. |
+
+* Report names, and the desk that holds each report in full, are listed under `report_desks` in
+  `config/specialists.json`. Names that are also everyday topics ("FX Outlook") count only with "report" or "note"
+  after them.
+* If a report or date isn't in the library, the answer says so. When it uses an older issue, or research from
+  elsewhere, it says that first. The orchestrator works this out from report titles and dates, not the model.
+* The orchestrator still can't read the reports. `/v1/coverage` gives it counts and dates only. The specialists do
+  the searching, and every passage is still quoted word for word, cited and validated.
+
 ## Answer rules implemented
 
 * Forecast values are copied cell for cell. There is no interpolation, inversion or unit conversion. A request for SGD/USD reports that OCBC publishes USD-SGD and that the pair was not inverted.
@@ -375,7 +395,7 @@ is lost when the Space restarts. Set a monthly spend limit in the Anthropic cons
 python -m pytest tests -v
 ```
 
-This runs 302 automated tests. Tests that need particular reports are skipped when those reports aren't loaded:
+This runs 360 automated tests. Tests that need particular reports are skipped when those reports aren't loaded:
 
 * **Unit:** window, dates, freshness, horizons, pairs, planner (incl. rates questions and currencies named
   without a pair), guardrails, injection detection, chart-caption handling in retrieval

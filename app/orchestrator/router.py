@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 
 from app.common.instruments import CURRENCIES, find_pairs
+from app.orchestrator import publications
 
 # Strong signs the salesperson wants the assistant, not a research note.
 AGENT_RE = re.compile(r"""\b(
@@ -47,6 +48,10 @@ MARKET_RE = re.compile(r"""\b(
 )\b""", re.I | re.X)
 
 
+# "Brief me on today's Daily Treasury Outlook", "an overview of this week's research": about reports, not a client.
+SUMMARY_ASK = {"brief", "briefing", "brief me", "overview of"}
+
+
 def names_market(question: str) -> bool:
     q = question or ""
     if find_pairs(q) or MARKET_RE.search(q):
@@ -60,9 +65,11 @@ def choose(question: str, *, client_matched: bool = False, last_mode: str | None
     if forced in ("research", "agent"):
         return forced
     q = question or ""
+    reports = publications.about_reports(q)
     if AGENT_RE.search(q):
-        return "agent"
-    if RESEARCH_RE.search(q):
+        words = {" ".join(w.lower().split()) for w in AGENT_RE.findall(q)}
+        return "research" if reports and not client_matched and words <= SUMMARY_ASK else "agent"
+    if RESEARCH_RE.search(q) or reports:
         return "research"
     if last_mode == "agent":
         # A follow-up to an agent answer ("what about USD/JPY?") stays with the agent, which can still

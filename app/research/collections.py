@@ -6,6 +6,7 @@ for the collections listed for that specialist in config/specialists.json."""
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import threading
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from app.common import config, embedding
+from app.common.instruments import find_pairs
 
 
 class CollectionAccessDenied(PermissionError):
@@ -42,6 +44,15 @@ def caption_only(text: str) -> bool:
         return False
     rest = re.split(r"[•�\n]", text, maxsplit=1)
     return len(rest) < 2 or len(rest[1].strip()) < 120
+
+
+BOILERPLATE_RE = re.compile(r"disclaimers?|solely for information(?:al)? purposes|prior written consent|BOS|"
+                            r"personal recommendation|offer or solicitation|research has been prepared by", re.I)
+
+
+def _plain(text: str) -> str:
+    """A title or report name for comparing: "OCBC Asia Credit - Monthly" -> " ocbc asia credit monthly "."""
+    return " " + " ".join(w.rstrip("s") for w in re.findall(r"[a-z0-9]+", (text or "").lower())) + " "
 
 
 def _fts_query(text: str) -> str:
@@ -142,6 +153,45 @@ class CollectionHandle:
                 "publication_date, date_confidence, report_type, source_url FROM chunks WHERE doc_id=? "
                 "ORDER BY pdf_page, seq", (d,))]
         return [Hit(r, score, None, None, True) for r in rows if r["kind"] in kinds and not caption_only(r["text"])]
+
+    def published(self, report: str | None = None, start: str | None = None, end: str | None = None,
+                  kinds: tuple[str, ...] = ("prose",)) -> list[dict]:
+        """Every passage of the reports with that name and/or publication date, newest report first, in
+        reading order. A report named without dates means its newest issue. Disclaimers are left out."""
+        docs = [d for d in self.documents() if d["publication_date"]
+                and (not report or _plain(report) in _plain(d["title"]))
+                and (not start or d["publication_date"] >= start) and (not end or d["publication_date"] <= end)]
+        if report and not (start or end):
+            docs = [d for d in docs if d["publication_date"] == docs[0]["publication_date"]]
+        with self._lock:
+            rows = [dict(r) for d in docs for r in self.conn.execute(
+                "SELECT chunk_id, doc_id, pdf_page, printed_page, section, kind, text, table_id, seq, ocr, title, "
+                "publication_date, date_confidence, report_type, source_url FROM chunks WHERE doc_id=? "
+                "ORDER BY pdf_page, seq", (d["doc_id"],))]
+        return [r for r in rows if r["kind"] in kinds and not caption_only(r["text"])
+                and not BOILERPLATE_RE.search(r["text"][:160])]
+
+    def rarity(self, words: list[str]) -> dict[str, float]:
+        """How much each word says about a topic: "payrolls" (few passages) counts for more than "growth", and a
+        name ("France", "OPEC") counts double."""
+        out = {}
+        with self._lock:
+            total = len(self._ids)
+            for w in words:
+                stem = re.sub(r"s$", "", w.lower()) if len(w) > 3 else w.lower()
+                query = f'"{stem}"' + (" *" if len(stem) >= 5 else "")
+                if find_pairs(w):
+                    query = f'"{stem[:3]} {stem[3:]}" OR "{stem}"'
+                n = self.conn.execute("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH ?", (query,)).fetchone()[0]
+                out[w] = max(0.1, math.log((total + 1) / (n + 1))) * (2 if w[0].isupper() else 1)
+        return out
+
+    def passage_counts(self) -> list[tuple[str, str, int]]:
+        """(document, publication date, number of text passages): counts only, no text."""
+        with self._lock:
+            return [tuple(r) for r in self.conn.execute(
+                "SELECT doc_id, MAX(publication_date), COUNT(*) FROM chunks WHERE kind='prose' AND "
+                "publication_date IS NOT NULL GROUP BY doc_id")]
 
     def neighbours(self, chunk: dict) -> list[dict]:
         return [dict(r) for r in self.conn.execute(

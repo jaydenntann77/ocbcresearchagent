@@ -162,13 +162,13 @@ Never commit your `.env` file. Set `APP_PASSWORD` in it before giving anyone els
 python -m pytest tests
 ```
 
-There are 302 automated tests. They cover forecast accuracy, citations, client data, trade patterns and access
+There are 360 automated tests. They cover forecast accuracy, citations, client data, trade patterns and access
 rules, and they don't need an API key. On 30 November 2026:
 
 | Setup | Passed | Skipped | Failed |
 |---|--:|--:|--:|
-| With a research library | 300 | 2 | 0 |
-| Fresh copy, without a research library | 290 | 12 | 0 |
+| With a research library | 358 | 2 | 0 |
+| Fresh copy, without a research library | 348 | 12 | 0 |
 
 Tests that need particular reports are skipped when those reports aren't loaded. The separate end-to-end
 scenarios were last run on 1 November 2026, before the client assistant was added. See the

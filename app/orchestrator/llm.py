@@ -137,7 +137,8 @@ def status() -> dict:
     return base | {"available": True, "message": f"Claude API ON: model-assisted synthesis via {config.MODEL_NAME}"}
 
 
-def synthesize(question: str, findings: list[dict], evidence: list[dict], table_rows: list[dict]) -> list[dict]:
+def synthesize(question: str, findings: list[dict], evidence: list[dict], table_rows: list[dict],
+               guide: str | None = None) -> list[dict]:
     if not model_switch.enabled():
         raise ModelUnavailable(status()["message"])
     import anthropic
@@ -151,6 +152,7 @@ def synthesize(question: str, findings: list[dict], evidence: list[dict], table_
             f"Forecast table shown to the reader directly under your summary:\n{rows or '(no table)'}\n\n"
             f"Specialist findings (verbatim excerpts):\n"
             + "\n".join(f'- [{f["kind"]}] {f["statement"]} (evidence {", ".join(f["evidence_ids"])})' for f in findings)
+            + (f"\n\n{guide}" if guide else "")
             + "\n\nWrite the executive summary and the table implication as JSON.")
     client = anthropic.Anthropic(max_retries=2, timeout=120)
     try:

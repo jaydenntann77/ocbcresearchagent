@@ -17,6 +17,14 @@
     "credit": ["credit", "issuer", "issuers", "spread", "spreads", "high yield", "investment grade", "hy", "ig", "rating", "ratings", "moody", "fitch", "perpetual", "perp", "coupon", "maturity", "leverage", "refinancing", "bond issuance", "new issue", "oas", "credit profile", "default"]
   },
   "secondary_threshold": 4,
+  "report_desks": {
+    "Daily Treasury Outlook": "macro", "Weekly Macro View": "macro", "Monthly Monitor": "macro",
+    "Sustainability Weekly": "macro", "Global Outlook": "macro", "Commodities Outlook": "macro",
+    "Daily Market Outlook": "fx", "FX Weekly": "fx", "FX Outlook": "fx",
+    "Interest Rates Focus": "rates",
+    "Daily Credit Snapshot": "credit", "Credit Week in Brief": "credit", "Asia Credit Monthly": "credit",
+    "Credit Outlook": "credit"
+  },
   "forecast_key_routing": {
     "fx_pairs": "fx", "DXY": "fx",
     "GOLD": ["fx", "macro"], "SILVER": ["fx", "macro"], "PLATINUM": ["fx", "macro"], "PALLADIUM": ["fx", "macro"],
