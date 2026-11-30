@@ -45,23 +45,21 @@ data, and the question buttons in the app are only shortcuts.
 
 ## How it works
 
-ORCA is made up of seven small programs, each with its own job and its own permissions.
+ORCA is made up of seven small programs, each with its own job and its own permissions. Together, they turn a
+question into an answer. Each question can use OCBC's research, the client's data or both:
 
 ```mermaid
-flowchart LR
-    S([Salesperson]) --> G[Website and login]
-    G --> O[Orchestrator]
-    O --> R[Research specialists]
-    O --> C[Client data]
-    O --> V[Validator]
-    O <--> AI([Claude AI])
-    G --> D[Document viewer]
-    W([OCBC research website]) --> I[Report download]
-    I --> L[(Research library)]
-    L --> R
-    L --> V
-    L --> D
+flowchart TD
+    Q([A salesperson asks a question]) --> O[Work out what is needed]
+    O --> R[Search OCBC's reports]
+    O --> C[Look up the client's data]
+    R --> W[Prepare the answer]
+    C --> W
+    W --> K[Check key figures and sources]
+    K --> A([Show the answer and its sources])
 ```
+
+The [technical reference](docs/technical-reference.md#architecture) shows how the seven programs connect.
 
 **For a research question,** ORCA:
 1. works out what's being asked and which specialists to use: FX, rates, macro, credit or equities;
